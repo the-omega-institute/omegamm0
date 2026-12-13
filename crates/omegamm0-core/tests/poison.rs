@@ -238,3 +238,27 @@ fn formula_token_boundaries() {
         );
     }
 }
+
+#[test]
+fn punctuation_and_comments_do_not_hide_declarations() {
+    let src = std::str::from_utf8(SPEC).unwrap();
+    let boundary = "$ > $";
+    for separator in ["$>$", "$ \t>\r\n$", "$-- ; axiom hidden: $ p $;\n>-- ;\n$"] {
+        let changed = src.replace(boundary, separator);
+        assert_ne!(changed, src);
+        assert_eq!(verify_strict(GENESIS, changed.as_bytes(), GOOD), Ok(()));
+    }
+    let before_end = src.trim_end().strip_suffix(';').unwrap();
+    for tail in ["", "-- ;", " -- ;\n", " -;"] {
+        let changed = format!("{before_end}{tail}");
+        assert_eq!(
+            verify_strict(GENESIS, changed.as_bytes(), GOOD),
+            Err(Error::Syntax)
+        );
+    }
+    let injected = format!("{before_end}-- ;\n;-- ;\naxiom hidden: $ p $;");
+    assert_eq!(
+        verify_strict(GENESIS, injected.as_bytes(), GOOD),
+        Err(Error::IllegalDeclaration)
+    );
+}

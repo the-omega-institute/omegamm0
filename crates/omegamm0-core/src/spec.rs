@@ -15,6 +15,16 @@ fn ident(c: u8) -> bool {
     (b'0' <= c && c <= b'9') || (b'A' <= c && c <= b'Z') || (b'a' <= c && c <= b'z') || c == b'_'
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r == (c == 123 || c == 125 || c == 40 || c == 41 || c == 58 || c == 59 || c == 62 || c == 36 || c == 61),
+))]
+fn punctuation(c: u8) -> bool {
+    matches!(
+        c,
+        b'{' | b'}' | b'(' | b')' | b':' | b';' | b'>' | b'$' | b'='
+    )
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Tokens<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(r =>
@@ -59,10 +69,7 @@ impl<'a> Tokens<'a> {
             while n < tail.len() && ident(tail[n]) {
                 n += 1;
             }
-        } else if !matches!(
-            c,
-            b'{' | b'}' | b'(' | b')' | b':' | b';' | b'>' | b'$' | b'='
-        ) {
+        } else if !punctuation(c) {
             return Err(Syntax);
         }
         let (token, rest) = tail.split_at(n);
@@ -77,6 +84,14 @@ impl<'a> Tokens<'a> {
             r.is_err() ==> r.unwrap_err() == Syntax,
     ))]
     pub fn take(&mut self, want: &[u8]) -> Result<bool> {
+        // Punctuation is always a token by itself, even without spaces.
+        if want.len() == 1 && punctuation(want[0]) {
+            let i = if self.0.first() == Some(&b' ') { 1 } else { 0 };
+            if i < self.0.len() && self.0[i] == want[0] {
+                self.0 = self.0.split_at(i + 1).1;
+                return Ok(true);
+            }
+        }
         let mut copy = *self;
         let got = copy.next()?;
         if !same(got, want) {
@@ -208,22 +223,28 @@ fn skip_body(t: &mut Tokens<'_>) -> Result<()> {
     // The VM parses every token. Here we only need the statement boundary.
     let bytes = t.0;
     let mut i = 0;
-    let mut comment = false;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant i <= bytes.len(), bytes.len() == old(t).0.len(),
         decreases bytes.len() - i,
     ))]
     while i < bytes.len() {
         let c = bytes[i];
-        if comment {
-            comment = c != b'\n';
-        } else if c == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-' {
-            comment = true;
-        } else if c == b';' {
-            t.0 = bytes.split_at(i + 1).1;
+        i += 1;
+        if c == b';' {
+            t.0 = bytes.split_at(i).1;
             return Ok(());
         }
-        i += 1;
+        if c == b'-' && i < bytes.len() && bytes[i] == b'-' {
+            #[cfg(verus_keep_ghost)]
+            let start = i;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant start <= i <= bytes.len(), bytes.len() == old(t).0.len(),
+                decreases bytes.len() - i,
+            ))]
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+        }
     }
     Err(Syntax)
 }
