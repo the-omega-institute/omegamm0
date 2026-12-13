@@ -4,6 +4,15 @@
 
 Verify a binary computation, a ten-step ordered FRACTRAN run and the signed symmetries of a rational cubic lattice. The [review draft](spec/omega_core.mm0.draft) has zero axioms. Its 18 theorems are conditional conversions. A reader controls the specification. The [MM1 implementation](omega_core.mm1) supplies the proofs. No signed constitution is included.
 
+## Zero-axiom verifier candidate
+
+See the [v2 roadmap](https://github.com/the-omega-institute/omegamm0/issues/8),
+[architecture](spec/ARCHITECTURE.md) and [calculation contract](spec/GENESIS_CONTRACT.md).
+The proposed [genesis](spec/genesis.mm0) has no axioms. A statement such as
+`add_sound` converts one explicit hypothesis. Neither that name nor a successful
+conversion proves general correctness. Only a human maintainer may merge
+and freeze the trust root. The existing 18 conversions keep their own draft.
+
 ## Build and verify
 
 On Linux, run `sh verify.sh` from the checkout root. It needs sh, curl, tar, coreutils, GCC, Rust with Cargo supporting edition 2024 and network access to GitHub and crates.io. The script checks the archive digest and uses Cargo's lockfile. It compiles MM1 with warnings treated as errors. It replaces `omega_core.mmb` only after independent C verification. A nonzero exit leaves any earlier certificate unconfirmed for this run. CI keeps the certificate and draft together in the shared `chrono-unit-rust-proof-policy` artifact for one day.

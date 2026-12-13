@@ -8,16 +8,8 @@ mod spec;
 
 pub const GENESIS: &[u8] = include_bytes!("../../../spec/genesis.mm0");
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-#[repr(u8)]
-pub enum Error {
-    Genesis = 9,
-    IllegalDeclaration = 10,
-    Witness = 11,
-    Proof = 12,
-    Syntax = 13,
-    ResourceLimit = 14,
-}
+mod stack;
+pub use stack::Error;
 
 type Result<T> = core::result::Result<T, Error>;
 

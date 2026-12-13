@@ -327,6 +327,15 @@
           "environment:PATH",
           "environment:HOME"
         ]
+      },
+      {
+        "id": "verify-omega-limits",
+        "consumer": "project:omega-core",
+        "kind": "verus-library-verification",
+        "inputs": [
+          "tool:verus",
+          "input:proof-verus-launcher"
+        ]
       }
     ]
   },

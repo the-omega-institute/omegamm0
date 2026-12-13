@@ -4,7 +4,7 @@ use omegamm0_core::{verify_strict, Error, GENESIS};
 use sha2::{Digest, Sha256};
 use std::{env, fs, process::ExitCode};
 
-// verus-boundary fe79925cbe422c00bf7853f00547ba4c1f8345005bca4cc3fc410927b00e85b9 Reads OS arguments and files, calls the strict verifier and prints file digests.
+// verus-boundary 6558ea5afabeaf0dba908a7dcc3553a39c3630f4cfb14d954a9f76ab590263f8 Reads OS arguments and files, calls the strict verifier and prints file digests.
 fn run() -> Result<(), (u8, String)> {
     let mut args = env::args_os().skip(1);
     let usage = || {

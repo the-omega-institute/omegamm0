@@ -4,6 +4,14 @@
 
 本仓移植二进制运算、首匹配 FRACTRAN 和有理格点对称。[审阅草案](spec/omega_core.mm0.draft) 有零条公理和 18 条带前提的转换定理。[MM1](omega_core.mm1) 提供证明。正式规格由持有人管理，当前草案未经签署。
 
+## 零公理验证器候选
+
+见 [v2 路线图](https://github.com/the-omega-institute/omegamm0/issues/8)、
+[架构与验收](spec/ARCHITECTURE.md) 和 [计算契约](spec/GENESIS_CONTRACT.md)。
+[创世候选规格](spec/genesis.mm0) 共 0 条公理。每个定理都显式接受一个假设。
+`add_sound` 只证明一次定义转换，无法从名字或转换推出一般正确性。
+内核只由人类合并与冻结。原先的 18 条转换继续使用自己的草案。
+
 ## 生成与复核
 
 在 Linux 仓库根目录执行 `sh verify.sh`。需要 sh、curl、tar、coreutils、GCC、支持 2024 edition 的 Rust 和 Cargo，以及访问 GitHub 和 crates.io 的网络。脚本核对源码归档的 SHA-256，按 Cargo 锁文件构建工具。MM1 编译有警告就失败。C 内核通过后才替换根目录的 `omega_core.mmb`。命令失败时，旧证书不能作为本次通过的证据。CI 将证书和草案保存在共享的 `chrono-unit-rust-proof-policy` 归档中，保留一天。

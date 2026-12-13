@@ -140,30 +140,7 @@ enum Item {
     Equal(Id, Id),
 }
 
-struct Stack<T, const N: usize> {
-    slots: [T; N],
-    len: usize,
-}
-impl<T: Copy + Default, const N: usize> Stack<T, N> {
-    fn new() -> Self {
-        Self {
-            slots: [T::default(); N],
-            len: 0,
-        }
-    }
-    fn push(&mut self, item: T) -> Result<()> {
-        *self.slots.get_mut(self.len).ok_or(ResourceLimit)? = item;
-        self.len += 1;
-        Ok(())
-    }
-    fn pop(&mut self) -> Result<T> {
-        self.len = base(self.len, 1).ok_or(Proof)?;
-        Ok(self.slots[self.len])
-    }
-    fn get(&self, i: usize) -> Result<T> {
-        self.slots[..self.len].get(i).copied().ok_or(Proof)
-    }
-}
+use crate::stack::Stack;
 impl Stack<Item, NODES> {
     fn expr(&mut self) -> Result<Id> {
         match self.pop()? {
