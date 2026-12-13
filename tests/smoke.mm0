@@ -1,0 +1,33 @@
+provable sort wff;
+sort nat;
+sort vec;
+term n0: nat;
+term b0 (n: nat): nat;
+term b1 (n: nat): nat;
+term deficit: nat;
+term dead: nat;
+term claim (a: nat): wff;
+term vnil: vec;
+term vcons (a: nat) (v: vec): vec;
+
+-- The name gives the input bits (left, right, incoming carry/borrow).
+-- l and h are the two high suffixes at outgoing carry/borrow 0 and 1.
+def a000 (l _h: nat): nat = $ b0 l $;
+def a001 (l _h: nat): nat = $ b1 l $;
+def a010 (l _h: nat): nat = $ b1 l $;
+def a011 (_l h: nat): nat = $ b0 h $;
+def a100 (l _h: nat): nat = $ b1 l $;
+def a101 (_l h: nat): nat = $ b0 h $;
+def a110 (_l h: nat): nat = $ b0 h $;
+def a111 (_l h: nat): nat = $ b1 h $;
+def s000 (l _h: nat): nat = $ b0 l $;
+def s001 (_l h: nat): nat = $ b1 h $;
+def s010 (_l h: nat): nat = $ b1 h $;
+def s011 (_l h: nat): nat = $ b0 h $;
+def s100 (l _h: nat): nat = $ b1 l $;
+def s101 (l _h: nat): nat = $ b0 l $;
+def s110 (l _h: nat): nat = $ b0 l $;
+def s111 (_l h: nat): nat = $ b1 h $;
+
+theorem add_witness: $ claim ( b1 n0 ) $ > $ claim ( a100 n0 dead ) $;
+theorem add_sound: $ claim ( b0 ( b1 n0 ) ) $ > $ claim ( a110 dead ( b1 n0 ) ) $;

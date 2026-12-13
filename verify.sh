@@ -28,6 +28,7 @@ else
     --target-dir "$work/target" --no-default-features --bin mm0-rs
   "$work/target/debug/mm0-rs" compile -W omega_core.mm1 "$work/omega_core.mmb"
   "$work/mm0-c" "$work/omega_core.mmb" < "$spec"
+  sh tests/cross_check_mm0c.sh "$work" "$work/target/debug/mm0-rs" "$work/mm0-c"
   mv "$work/omega_core.mmb" omega_core.mmb
   mkdir -p .chrono-harness/state/rust-proof-policy
   cp omega_core.mmb "$spec" .chrono-harness/state/rust-proof-policy/

@@ -1,0 +1,9 @@
+[package]
+name = "omegamm0-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+omegamm0-core = { path = "../omegamm0-core" }
+sha2 = "0.10"
