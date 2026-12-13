@@ -52,9 +52,8 @@
       "actions": {
         "verify": {
           "operation": "verify.omega-certificate",
-          "tool": "sh",
+          "tool": "omega-verify",
           "argv": [
-            "verify.sh",
             "--verify-only"
           ]
         }
@@ -69,10 +68,8 @@
       "actions": {
         "execute": {
           "operation": "validate.omega-proof",
-          "tool": "sh",
-          "argv": [
-            "verify.sh"
-          ]
+          "tool": "omega-verify",
+          "argv": []
         }
       }
     }

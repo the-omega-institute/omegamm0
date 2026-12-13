@@ -313,7 +313,7 @@
         "consumer": "project:omega-core",
         "kind": "registered-tool-execution",
         "inputs": [
-          "tool:sh",
+          "tool:omega-verify",
           "environment:PATH",
           "environment:HOME"
         ]
@@ -323,7 +323,7 @@
         "consumer": "project:omega-certificate",
         "kind": "registered-tool-execution",
         "inputs": [
-          "tool:sh",
+          "tool:omega-verify",
           "environment:PATH",
           "environment:HOME"
         ]
@@ -458,14 +458,13 @@
       "expected_version": "Verus\n  Version: 0.2026.12.06.d8ac11a\n  Profile: release\n  Platform: linux_x86_64\n  Toolchain: 1.100.1-x86_64-unknown-linux-gnu (overridden by environment variable RUSTUP_TOOLCHAIN)"
     },
     {
-      "id": "sh",
-      "program": "sh",
+      "id": "omega-verify",
+      "program": "./verify.sh",
       "resolution": "PATH-once",
       "version_argv": [
-        "-c",
-        "getconf _POSIX_VERSION"
+        "--version"
       ],
-      "expected_version": "200809"
+      "expected_version": "omega-verify 1"
     }
   ],
   "semantic_fields": [],

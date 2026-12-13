@@ -2,6 +2,7 @@
 # Run from the checkout root. Only publish certificates accepted by mm0-c.
 set -eu
 case "$#:${1-}" in
+  1:--version) echo 'omega-verify 1'; exit 0 ;;
   0:) build=yes ;;
   1:--verify-only) build=no ;;
   *) echo "usage: sh verify.sh [--verify-only]" >&2; exit 2 ;;
