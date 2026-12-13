@@ -459,11 +459,33 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
             return t.need(vars.get(head - VAR).ok_or(Proof)?);
         }
         let sig = self.terms.get(head)?;
-        let group = depth != 0 && sig.n != 0;
-        if group {
-            t.need(b"(")?;
+        // Generated formulas have one space between tokens. Require both
+        // boundaries so a longer identifier can never match by prefix.
+        let arity = sig.n;
+        let group = depth != 0 && arity != 0;
+        let bytes = t.0;
+        let name = sig.name;
+        let start = if group { 3 } else { 1 };
+        let prefix_ok = if group {
+            bytes.starts_with(b" ( ")
+        } else {
+            bytes.first() == Some(&b' ')
+        };
+        if prefix_ok
+            && name.len() < bytes.len() - start
+            && bytes[start + name.len()] == b' '
+            && &bytes[start..start + name.len()] == name
+        {
+            t.0 = &bytes[start + name.len()..];
+        } else {
+            if group {
+                t.need(b"(")?;
+            }
+            t.need(name)?;
         }
-        t.need(sig.name)?;
+        if arity == 0 {
+            return Ok(());
+        }
         let mut i = 0;
         check(sig.n <= ARITY)?;
         #[cfg_attr(verus_keep_ghost, verus_spec(invariant i <= sig.n <= ARITY, depth <= 160, t.0.len() <= old(t).0.len(), decreases sig.n - i))]
@@ -472,7 +494,11 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
             i += 1;
         }
         if group {
-            t.need(b")")?;
+            if t.0.starts_with(b" )") {
+                t.0 = &t.0[2..];
+            } else {
+                t.need(b")")?;
+            }
         }
         Ok(())
     }

@@ -202,3 +202,39 @@ fn measure(spec: &[u8], proof: &[u8]) {
         (rounds * proof.len()) as f64 / elapsed.as_secs_f64() / 1e6
     );
 }
+
+#[test]
+fn formula_token_boundaries() {
+    let src = std::str::from_utf8(SPEC).unwrap();
+    let original = "( a100 n0 dead )";
+    for equivalent in [
+        "(a100 n0 dead)",
+        "(\ta100\nn0  dead\r)",
+        "( -- ignore ; and )\na100 n0 -- ignore a101\ndead )",
+        "( a100 n0 dead -- end\n )",
+    ] {
+        let spec = src.replace(original, equivalent);
+        assert_ne!(spec, src);
+        assert_eq!(
+            verify_strict(GENESIS, spec.as_bytes(), GOOD),
+            Ok(()),
+            "{equivalent}"
+        );
+    }
+    for invalid in [
+        "( a100x n0 dead )",
+        "( a100 n0dead )",
+        "( a100 n0 dead0 )",
+        "( a100 n0 dead ) )",
+        "( a100 n0 dead",
+        "( a100 n0 -- dead )\n )",
+        "( a100 n0 dead ) extra",
+        "( a100 n0 dead --",
+    ] {
+        let spec = src.replace(original, invalid);
+        assert!(
+            verify_strict(GENESIS, spec.as_bytes(), GOOD).is_err(),
+            "{invalid}"
+        );
+    }
+}
