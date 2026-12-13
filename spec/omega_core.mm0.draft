@@ -1,0 +1,238 @@
+strict provable sort wff;
+sort nat;
+term n0: nat;
+term b0 (n: nat): nat;
+term b1 (n: nat): nat;
+term deficit: nat;
+term dead: nat;
+prefix b0: $O$ prec 80;
+prefix b1: $I$ prec 80;
+term observe (a: nat): wff;
+
+-- The name gives the input bits (left, right, incoming carry/borrow).
+-- l and h are the two high suffixes at outgoing carry/borrow 0 and 1.
+def a000 (l _h: nat): nat = $ b0 l $;
+def a001 (l _h: nat): nat = $ b1 l $;
+def a010 (l _h: nat): nat = $ b1 l $;
+def a011 (_l h: nat): nat = $ b0 h $;
+def a100 (l _h: nat): nat = $ b1 l $;
+def a101 (_l h: nat): nat = $ b0 h $;
+def a110 (_l h: nat): nat = $ b0 h $;
+def a111 (_l h: nat): nat = $ b1 h $;
+def s000 (l _h: nat): nat = $ b0 l $;
+def s001 (_l h: nat): nat = $ b1 h $;
+def s010 (_l h: nat): nat = $ b1 h $;
+def s011 (_l h: nat): nat = $ b0 h $;
+def s100 (l _h: nat): nat = $ b1 l $;
+def s101 (l _h: nat): nat = $ b0 l $;
+def s110 (l _h: nat): nat = $ b0 l $;
+def s111 (_l h: nat): nat = $ b1 h $;
+
+-- Leftmost digit is least significant. A terminal deficit means x < y.
+theorem zero (h: $ observe n0 $): $ observe n0 $;
+theorem mixed (h: $ observe ( O O O I n0 ) $):
+  $ observe ( a110 dead ( a011 dead ( a101 dead ( b1 n0 ) ) ) ) $;
+theorem borrow (h: $ observe ( I I I O n0 ) $):
+  $ observe ( s010 dead ( s001 dead ( s001 dead ( s101 n0 dead ) ) ) ) $;
+theorem equal (h: $ observe ( O O O n0 ) $):
+  $ observe ( s110 ( s000 ( s110 n0 dead ) dead ) dead ) $;
+theorem less (h: $ observe ( I I deficit ) $):
+  $ observe ( s010 dead ( s111 dead deficit ) ) $;
+
+-- (2^100 - 1) + 1. Each line below contains ten bits or ten cells.
+theorem longCarry (h: $ observe (
+  O O O O O O O O O O
+  O O O O O O O O O O
+  O O O O O O O O O O
+  O O O O O O O O O O
+  O O O O O O O O O O
+  O O O O O O O O O O
+  O O O O O O O O O O
+  O O O O O O O O O O
+  O O O O O O O O O O
+  O O O O O O O O O O
+  I n0 ) $):
+  $ observe
+  ( a110 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead
+  ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead
+  ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead
+  ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead
+  ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead
+  ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead
+  ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead
+  ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead
+  ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead
+  ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead ( a101 dead
+  ( b1 n0 )
+  ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) )
+  ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) )
+  ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) )
+  ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) )
+  ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) )
+  $;
+
+-- Exponent vectors have a common finite support. Rules store (den, num).
+sort vec;
+term nil: vec;
+term slot (e: nat) (v: vec): vec;
+def v (x y z: nat): vec = $ slot x ( slot y ( slot z nil ) ) $;
+sort prog;
+term end: prog;
+term rule (den num: vec) (tail: prog): prog;
+sort trace;
+term stop: trace;
+term skip (index failed: nat) (tail: trace): trace;
+term step (result: vec) (tail: trace): trace;
+term run (program: prog) (initial: vec) (events: trace): wff;
+
+-- Four bits per register suffice for this program. Higher bits do not wrap.
+def r0: nat = $ b0 ( b0 ( b0 ( b0 n0 ) ) ) $;
+def r1: nat = $ b1 ( b0 ( b0 ( b0 n0 ) ) ) $;
+def r2: nat = $ b0 ( b1 ( b0 ( b0 n0 ) ) ) $;
+def r3: nat = $ b1 ( b1 ( b0 ( b0 n0 ) ) ) $;
+def r4: nat = $ b0 ( b0 ( b1 ( b0 n0 ) ) ) $;
+def r5: nat = $ b1 ( b0 ( b1 ( b0 n0 ) ) ) $;
+def r6: nat = $ b0 ( b1 ( b1 ( b0 n0 ) ) ) $;
+def r7: nat = $ b1 ( b1 ( b1 ( b0 n0 ) ) ) $;
+def r8: nat = $ b0 ( b0 ( b0 ( b1 n0 ) ) ) $;
+def r9: nat = $ b1 ( b0 ( b0 ( b1 n0 ) ) ) $;
+def r10: nat = $ b0 ( b1 ( b0 ( b1 n0 ) ) ) $;
+def plus: prog = $ rule ( v r1 r0 r0 ) ( v r0 r0 r1 )
+  ( rule ( v r0 r1 r0 ) ( v r0 r0 r1 ) end ) $;
+
+-- First match. A skip shows the zero-based deficient register and
+-- subtracting one from zero (four low ones followed by a final borrow).
+theorem tenSteps (h: $ run plus ( v r4 r6 r0 )
+  ( step ( v r3 r6 r1 )
+  ( step ( v r2 r6 r2 )
+  ( step ( v r1 r6 r3 )
+  ( step ( v r0 r6 r4 )
+  ( skip r0 ( I I I I deficit ) ( step ( v r0 r5 r5 )
+  ( skip r0 ( I I I I deficit ) ( step ( v r0 r4 r6 )
+  ( skip r0 ( I I I I deficit ) ( step ( v r0 r3 r7 )
+  ( skip r0 ( I I I I deficit ) ( step ( v r0 r2 r8 )
+  ( skip r0 ( I I I I deficit ) ( step ( v r0 r1 r9 )
+  ( skip r0 ( I I I I deficit ) ( step ( v r0 r0 r10 )
+  ( skip r0 ( I I I I deficit ) ( skip r1 ( I I I I deficit ) stop
+  ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) $):
+  $ run ( rule ( v r1 r0 r0 ) ( v r0 r0 r1 )
+        ( rule ( v r0 r1 r0 ) ( v r0 r0 r1 ) end ) ) ( v r4 r6 r0 )
+  ( step ( v ( s010 dead ( s001 dead ( s101 ( s000 n0 dead ) dead ) ) ) r6
+             ( a010 ( a000 ( a000 ( a000 n0 dead ) dead ) dead ) dead ) )
+  ( step ( v ( s110 ( s100 ( s000 ( s000 n0 dead ) dead ) dead ) dead ) r6
+             ( a110 dead ( a001 ( a000 ( a000 n0 dead ) dead ) dead ) ) )
+  ( step ( v ( s010 dead ( s101 ( s000 ( s000 n0 dead ) dead ) dead ) ) r6
+             ( a010 ( a100 ( a000 ( a000 n0 dead ) dead ) dead ) dead ) )
+  ( step ( v ( s110 ( s000 ( s000 ( s000 n0 dead ) dead ) dead ) dead ) r6
+             ( a110 dead ( a101 dead ( a001 ( a000 n0 dead ) dead ) ) ) )
+  ( skip r0 ( s010 dead ( s001 dead ( s001 dead ( s001 dead deficit ) ) ) )
+  ( step ( v r0 ( s010 dead ( s101 ( s100 ( s000 n0 dead ) dead ) dead ) )
+             ( a010 ( a000 ( a100 ( a000 n0 dead ) dead ) dead ) dead ) )
+  ( skip r0 ( s010 dead ( s001 dead ( s001 dead ( s001 dead deficit ) ) ) )
+  ( step ( v r0 ( s110 ( s000 ( s100 ( s000 n0 dead ) dead ) dead ) dead )
+             ( a110 dead ( a001 ( a100 ( a000 n0 dead ) dead ) dead ) ) )
+  ( skip r0 ( s010 dead ( s001 dead ( s001 dead ( s001 dead deficit ) ) ) )
+  ( step ( v r0 ( s010 dead ( s001 dead ( s101 ( s000 n0 dead ) dead ) ) )
+             ( a010 ( a100 ( a100 ( a000 n0 dead ) dead ) dead ) dead ) )
+  ( skip r0 ( s010 dead ( s001 dead ( s001 dead ( s001 dead deficit ) ) ) )
+  ( step ( v r0 ( s110 ( s100 ( s000 ( s000 n0 dead ) dead ) dead ) dead )
+             ( a110 dead ( a101 dead ( a101 dead ( a001 n0 dead ) ) ) ) )
+  ( skip r0 ( s010 dead ( s001 dead ( s001 dead ( s001 dead deficit ) ) ) )
+  ( step ( v r0 ( s010 dead ( s101 ( s000 ( s000 n0 dead ) dead ) dead ) )
+             ( a010 ( a000 ( a000 ( a100 n0 dead ) dead ) dead ) dead ) )
+  ( skip r0 ( s010 dead ( s001 dead ( s001 dead ( s001 dead deficit ) ) ) )
+  ( step ( v r0 ( s110 ( s000 ( s000 ( s000 n0 dead ) dead ) dead ) dead )
+             ( a110 dead ( a001 ( a000 ( a100 n0 dead ) dead ) dead ) ) )
+  ( skip r0 ( s010 dead ( s001 dead ( s001 dead ( s001 dead deficit ) ) ) )
+  ( skip r1 ( s010 dead ( s001 dead ( s001 dead ( s001 dead deficit ) ) ) ) stop
+  ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) ) $;
+
+-- A cubic grid with positive binary denominator d and signed numerators.
+sort geoPos;
+term geoOne: geoPos;
+term geoEven (n: geoPos): geoPos;
+term geoOdd (n: geoPos): geoPos;
+sort geoInt;
+term geoZero: geoInt;
+term geoPlus (n: geoPos): geoInt;
+term geoMinus (n: geoPos): geoInt;
+sort geoOct;
+term geoPoint (x y z: geoInt) (d: geoPos): geoOct;
+
+-- x and X stand for opposite numerators. Keeping them independent
+-- checks the action even before specializing X to the negative of x.
+sort geoRow;
+term geoEight (a b c d e f g h: geoOct): geoRow;
+term geoSix (a b c d e f: geoRow): wff;
+def geoSigns (x X y Y z Z: geoInt) (d: geoPos): geoRow = $ geoEight
+  ( geoPoint x y z d )  ( geoPoint x y Z d )  ( geoPoint x Y z d )  ( geoPoint x Y Z d )
+  ( geoPoint X y z d )  ( geoPoint X y Z d )  ( geoPoint X Y z d )  ( geoPoint X Y Z d ) $;
+def geoOrbit (x X y Y z Z: geoInt) (d: geoPos): wff = $ geoSix
+  ( geoSigns x X y Y z Z d )  ( geoSigns x X z Z y Y d )
+  ( geoSigns y Y x X z Z d )  ( geoSigns y Y z Z x X d )
+  ( geoSigns z Z x X y Y d )  ( geoSigns z Z y Y x X d ) $;
+
+-- Swaps permute the six rows. A sign flip acts in one of the three
+-- positions of each row, according to the permutation of the axes.
+theorem geoSwapXY (x X y Y z Z: geoInt) (d: geoPos) (h: $ geoSix
+  ( geoSigns y Y x X z Z d )  ( geoSigns y Y z Z x X d )
+  ( geoSigns x X y Y z Z d )  ( geoSigns x X z Z y Y d )
+  ( geoSigns z Z y Y x X d )  ( geoSigns z Z x X y Y d ) $):
+  $ geoOrbit y Y x X z Z d $;
+theorem geoSwapYZ (x X y Y z Z: geoInt) (d: geoPos) (h: $ geoSix
+  ( geoSigns x X z Z y Y d )  ( geoSigns x X y Y z Z d )
+  ( geoSigns z Z x X y Y d )  ( geoSigns z Z y Y x X d )
+  ( geoSigns y Y x X z Z d )  ( geoSigns y Y z Z x X d ) $):
+  $ geoOrbit x X z Z y Y d $;
+term geoObserve (r: geoRow): wff;
+theorem geoFlipX (x X y Y z Z: geoInt) (d: geoPos) (h: $ geoObserve ( geoEight
+  ( geoPoint X y z d )  ( geoPoint X y Z d )  ( geoPoint X Y z d )  ( geoPoint X Y Z d )
+  ( geoPoint x y z d )  ( geoPoint x y Z d )  ( geoPoint x Y z d )  ( geoPoint x Y Z d ) ) $):
+  $ geoObserve ( geoSigns X x y Y z Z d ) $;
+theorem geoFlipY (x X y Y z Z: geoInt) (d: geoPos) (h: $ geoObserve ( geoEight
+  ( geoPoint x Y z d )  ( geoPoint x Y Z d )  ( geoPoint x y z d )  ( geoPoint x y Z d )
+  ( geoPoint X Y z d )  ( geoPoint X Y Z d )  ( geoPoint X y z d )  ( geoPoint X y Z d ) ) $):
+  $ geoObserve ( geoSigns x X Y y z Z d ) $;
+theorem geoFlipZ (x X y Y z Z: geoInt) (d: geoPos) (h: $ geoObserve ( geoEight
+  ( geoPoint x y Z d )  ( geoPoint x y z d )  ( geoPoint x Y Z d )  ( geoPoint x Y z d )
+  ( geoPoint X y Z d )  ( geoPoint X y z d )  ( geoPoint X Y Z d )  ( geoPoint X Y z d ) ) $):
+  $ geoObserve ( geoSigns x X y Y Z z d ) $;
+
+-- Each edge displacement has one numerator equal to +1 or -1.
+-- The expected rows spell out which axis carries that unit after a
+-- permutation. Their order of signs is fixed independently of geoSigns.
+def geoP: geoInt = $ geoPlus geoOne $;
+def geoM: geoInt = $ geoMinus geoOne $;
+def geoAxisX (u: geoInt) (d: geoPos): geoOct = $ geoPoint u geoZero geoZero d $;
+def geoAxisY (u: geoInt) (d: geoPos): geoOct = $ geoPoint geoZero u geoZero d $;
+def geoAxisZ (u: geoInt) (d: geoPos): geoOct = $ geoPoint geoZero geoZero u d $;
+def geoEx (u v: geoInt) (d: geoPos): geoRow = $ geoEight
+  ( geoAxisX u d ) ( geoAxisX u d ) ( geoAxisX u d ) ( geoAxisX u d )
+  ( geoAxisX v d ) ( geoAxisX v d ) ( geoAxisX v d ) ( geoAxisX v d ) $;
+def geoEy (u v: geoInt) (d: geoPos): geoRow = $ geoEight
+  ( geoAxisY u d ) ( geoAxisY u d ) ( geoAxisY v d ) ( geoAxisY v d )
+  ( geoAxisY u d ) ( geoAxisY u d ) ( geoAxisY v d ) ( geoAxisY v d ) $;
+def geoEz (u v: geoInt) (d: geoPos): geoRow = $ geoEight
+  ( geoAxisZ u d ) ( geoAxisZ v d ) ( geoAxisZ u d ) ( geoAxisZ v d )
+  ( geoAxisZ u d ) ( geoAxisZ v d ) ( geoAxisZ u d ) ( geoAxisZ v d ) $;
+def geoFromX (u v: geoInt) (d: geoPos): wff = $ geoSix
+  ( geoEx u v d ) ( geoEx u v d ) ( geoEy u v d )
+  ( geoEz u v d ) ( geoEy u v d ) ( geoEz u v d ) $;
+def geoFromY (u v: geoInt) (d: geoPos): wff = $ geoSix
+  ( geoEy u v d ) ( geoEz u v d ) ( geoEx u v d )
+  ( geoEx u v d ) ( geoEz u v d ) ( geoEy u v d ) $;
+def geoFromZ (u v: geoInt) (d: geoPos): wff = $ geoSix
+  ( geoEz u v d ) ( geoEy u v d ) ( geoEz u v d )
+  ( geoEy u v d ) ( geoEx u v d ) ( geoEx u v d ) $;
+theorem geoStepXP (d: geoPos) (h: $ geoFromX geoP geoM d $):
+  $ geoOrbit geoP geoM geoZero geoZero geoZero geoZero d $;
+theorem geoStepXM (d: geoPos) (h: $ geoFromX geoM geoP d $):
+  $ geoOrbit geoM geoP geoZero geoZero geoZero geoZero d $;
+theorem geoStepYP (d: geoPos) (h: $ geoFromY geoP geoM d $):
+  $ geoOrbit geoZero geoZero geoP geoM geoZero geoZero d $;
+theorem geoStepYM (d: geoPos) (h: $ geoFromY geoM geoP d $):
+  $ geoOrbit geoZero geoZero geoM geoP geoZero geoZero d $;
+theorem geoStepZP (d: geoPos) (h: $ geoFromZ geoP geoM d $):
+  $ geoOrbit geoZero geoZero geoZero geoZero geoP geoM d $;
+theorem geoStepZM (d: geoPos) (h: $ geoFromZ geoM geoP d $):
+  $ geoOrbit geoZero geoZero geoZero geoZero geoM geoP d $;
