@@ -86,6 +86,44 @@ root, including range and stack operations, decoding, progress, and the
 prefix condition on success. The contracts do not establish equivalence
 with every MM0 inference rule or correctness of the compiler.
 
+## Finite input claims
+
+Run `omegamm0-cli finite --circuit F.ocirc --witness F.witness --lrat F.lrat`
+without a compiler or solver. The checker first runs one input that must
+satisfy the filter and clear the failure bit. It then checks that no input
+can satisfy the filter and set the failure bit. For example, with filter
+true and failure equal to the input bit, zero passes the first check but
+one is a counterexample. The second check rejects that claim.
+
+The caller must identify the expected circuit independently. Replacing
+the failure bit with a constant zero can produce a valid certificate for
+a different claim. This check does not prove the translation from Omega
+source to circuit, or equivalence to generated Rust. The existing MM0
+conversion checker runs separately.
+
+* OC01 starts with the four ASCII bytes `OC01`, followed by four little
+  endian u16 fields for input count, gate count, filter wire and failure
+  wire. Wire 1 is false and wire 2 is true. One or more input bits follow,
+  then one wire per NAND gate. Each gate encodes two earlier wire numbers
+  as little endian u16 values. The last wire cannot exceed 65,535.
+  Pack the witness in input order, low bit first, with zero padding.
+* The verifier reconstructs clauses in order. Start with units (-1) and
+  (2). For each z = NAND(a,b), add (a z), (b z) and (-a -b -z).
+  When a equals b the last clause is (-a -z). Append filter and failure
+  as positive units. The first clause has ID 1.
+* Accept only the positive-hint RUP subset of ASCII LRAT. Each line is
+  `id literals... 0 hints... 0` followed by LF, with single spaces,
+  canonical decimal numbers and consecutive IDs. Negate the proposed
+  clause. Each earlier clause named as a hint must force exactly one
+  assignment until the final hint contradicts the assignments. Only a
+  checked empty clause at end of file completes the proof. No deletion,
+  RAT or binary records are supported. Limits are 16 MiB of proof data,
+  16,384 additions and 128 distinct variables per learned clause.
+
+Verus checks bounds, progress and the contracts in the core, including
+the NAND truth function. Soundness of the full proof checker remains
+a separate review obligation.
+
 ## Compiler bootstrap
 
 The [first bootstrap task](https://github.com/the-omega-institute/omegalang/issues/4)

@@ -1,26 +1,28 @@
 #![forbid(unsafe_code)]
 
-use omegamm0_core::{verify_strict, Error, GENESIS};
+use omegamm0_core::{verify_finite, verify_strict, Error, GENESIS};
 use sha2::{Digest, Sha256};
 use std::{env, fs, process::ExitCode};
 
-// verus-boundary 6558ea5afabeaf0dba908a7dcc3553a39c3630f4cfb14d954a9f76ab590263f8 Reads OS arguments and files, calls the strict verifier and prints file digests.
+// verus-boundary 6f8aa978366e780f7c3bb4a295ba753867f0ae2b552c4999d7891b36b6498347 Reads OS arguments and files, calls the strict verifier and prints file digests.
 fn run() -> Result<(), (u8, String)> {
     let mut args = env::args_os().skip(1);
     let usage = || {
-        (2, "usage: omegamm0-cli verify --genesis FILE --target FILE --proof FILE --require-witness".to_owned())
+        (2, "usage: omegamm0-cli verify --genesis FILE --target FILE --proof FILE --require-witness\n       omegamm0-cli finite --circuit FILE --witness FILE --lrat FILE".to_owned())
     };
-    if args.next().as_deref() != Some("verify".as_ref()) {
-        return Err(usage());
-    }
+    let finite = match args.next().as_deref().and_then(|s| s.to_str()) {
+        Some("verify") => false,
+        Some("finite") => true,
+        _ => return Err(usage()),
+    };
     let mut paths = [None, None, None];
     let mut witness = false;
     while let Some(key) = args.next() {
-        let slot = match key.to_str() {
-            Some("--genesis") => 0,
-            Some("--target") => 1,
-            Some("--proof") => 2,
-            Some("--require-witness") if !witness => {
+        let slot = match (finite, key.to_str()) {
+            (false, Some("--genesis")) | (true, Some("--circuit")) => 0,
+            (false, Some("--target")) | (true, Some("--witness")) => 1,
+            (false, Some("--proof")) | (true, Some("--lrat")) => 2,
+            (false, Some("--require-witness")) if !witness => {
                 witness = true;
                 continue;
             }
@@ -31,13 +33,27 @@ fn run() -> Result<(), (u8, String)> {
         }
         paths[slot] = Some(args.next().ok_or_else(usage)?);
     }
-    if !witness {
+    if !finite && !witness {
         return Err(usage());
     }
     let read = |i: usize| {
         let path = paths[i].as_ref().ok_or_else(usage)?;
         fs::read(path).map_err(|err| (3, format!("{path:?}: {err}")))
     };
+    if finite {
+        let circuit = read(0)?;
+        let input = read(1)?;
+        let lrat = read(2)?;
+        verify_finite(&circuit, &input, &lrat)
+            .map_err(|err| (err as u8, format!("invalid finite certificate: {err:?}")))?;
+        println!(
+            "verified circuit={:x} witness={:x} lrat={:x}",
+            Sha256::digest(&circuit),
+            Sha256::digest(&input),
+            Sha256::digest(&lrat)
+        );
+        return Ok(());
+    }
     let genesis = read(0)?;
     let target = read(1)?;
     let proof = read(2)?;

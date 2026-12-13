@@ -5,6 +5,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+mod finite;
+pub use finite::verify_finite;
 mod limits;
 mod mmb;
 mod reader;

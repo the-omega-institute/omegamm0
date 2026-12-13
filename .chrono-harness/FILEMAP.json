@@ -918,6 +918,35 @@
       }
     },
     {
+      "path": "crates/omegamm0-core/src/finite.rs",
+      "owner": "omega-core",
+      "surface": "product",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        },
+        {
+          "kind": "test-execution",
+          "to": "test:rust-proof-policy-tests"
+        },
+        {
+          "kind": "runtime-input",
+          "to": "project:omega-core"
+        }
+      ],
+      "verification": {
+        "role": "program",
+        "roots": [
+          {
+            "path": "crates/omegamm0-core/src/lib.rs",
+            "operation": "verify.omega-core"
+          }
+        ]
+      }
+    },
+    {
       "path": "crates/omegamm0-core/src/mmb.rs",
       "owner": "omega-core",
       "surface": "product",
@@ -948,6 +977,18 @@
     },
     {
       "path": "crates/omegamm0-core/tests/poison.rs",
+      "owner": "omega-certificate",
+      "surface": "test",
+      "cost": "unmeasured",
+      "edges": [
+        {
+          "kind": "test-execution",
+          "to": "test:omega-certificate"
+        }
+      ]
+    },
+    {
+      "path": "crates/omegamm0-core/tests/finite.rs",
       "owner": "omega-certificate",
       "surface": "test",
       "cost": "unmeasured",
