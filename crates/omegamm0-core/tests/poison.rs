@@ -61,6 +61,61 @@ fn only_the_declared_theorem_encoding_survives() {
     }
 }
 
+// Repeat the first smoke theorem with distinct names. Keep the original
+// term table, unifier, and proof instructions, relocating the table pointers.
+fn repeated(count: usize) -> (String, Vec<u8>) {
+    use std::fmt::Write;
+    let mut spec = std::str::from_utf8(GENESIS).unwrap().to_owned();
+    let mut proof = GOOD[..0x358].to_vec();
+    let plans = proof.len() + count * 8;
+    proof[12..16].copy_from_slice(&(count as u32).to_le_bytes());
+    proof[24..28].copy_from_slice(&((plans + count * 16) as u32).to_le_bytes());
+    for i in 0..count {
+        writeln!(
+            spec,
+            "theorem sample{i}: $ claim ( b1 n0 ) $ > $ claim ( a100 n0 dead ) $;"
+        )
+        .unwrap();
+        proof.extend_from_slice(&[0; 4]);
+        proof.extend_from_slice(&((plans + 16 * i) as u32).to_le_bytes());
+    }
+    for _ in 0..count {
+        proof.extend_from_slice(&GOOD[0x368..0x378]);
+    }
+    proof.extend_from_slice(&GOOD[0x388..0x406]);
+    for _ in 0..count {
+        proof.extend_from_slice(&GOOD[0x406..0x41e]);
+    }
+    proof.extend_from_slice(&[0; 5]);
+    (spec, proof)
+}
+
+#[test]
+fn workspace_boundaries() {
+    for count in [512 - 24, 512 - 24 + 1, 4096 - 24, 4096 - 24 + 1] {
+        let (spec, proof) = repeated(count);
+        let expected = if count + 24 > 4096 {
+            Err(Error::ResourceLimit)
+        } else {
+            Ok(())
+        };
+        assert_eq!(
+            verify_strict(GENESIS, spec.as_bytes(), &proof),
+            expected,
+            "{count}"
+        );
+    }
+    let commented = std::str::from_utf8(SPEC)
+        .unwrap()
+        .replace("add_witness:", "add_witness: -- ; axiom hidden: fake;\n");
+    assert_eq!(verify_strict(GENESIS, commented.as_bytes(), GOOD), Ok(()));
+    let injected = format!("{commented}axiom cheat: $ claim n0 $;");
+    assert_eq!(
+        verify_strict(GENESIS, injected.as_bytes(), GOOD),
+        Err(Error::IllegalDeclaration)
+    );
+}
+
 #[test]
 fn structural_rejections() {
     for i in 0..GOOD.len() {
@@ -121,17 +176,29 @@ fn ten_thousand_invalid_references() {
 
 #[test]
 fn measure_complete_verification() {
+    measure(SPEC, GOOD);
+    if let Some(pairs) = std::env::var_os("OMEGA_BENCH_PAIRS") {
+        for pair in std::env::split_paths(&pairs) {
+            measure(
+                &std::fs::read(pair.with_extension("mm0")).unwrap(),
+                &std::fs::read(pair.with_extension("mmb")).unwrap(),
+            );
+        }
+    }
+}
+
+fn measure(spec: &[u8], proof: &[u8]) {
     let start = Instant::now();
     let rounds = if cfg!(debug_assertions) { 10 } else { 2000 };
     for _ in 0..rounds {
-        verify_strict(black_box(GENESIS), black_box(SPEC), black_box(GOOD)).unwrap();
+        verify_strict(black_box(GENESIS), black_box(spec), black_box(proof)).unwrap();
     }
     let elapsed = start.elapsed();
     eprintln!(
         "{} x {} MMB bytes in {:?}, {:.2} MB/s including text checks",
         rounds,
-        GOOD.len(),
+        proof.len(),
         elapsed,
-        (rounds * GOOD.len()) as f64 / elapsed.as_secs_f64() / 1e6
+        (rounds * proof.len()) as f64 / elapsed.as_secs_f64() / 1e6
     );
 }

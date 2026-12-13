@@ -122,20 +122,7 @@ pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
     }
-    let mut i = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant
-            i <= a.len() == b.len(),
-            forall |j: int| 0 <= j < i ==> a@[j] == b@[j],
-        decreases a.len() - i,
-    ))]
-    while i < a.len() {
-        if a[i] != b[i] {
-            return false;
-        }
-        i += 1;
-    }
-    true
+    a == b
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
@@ -218,19 +205,27 @@ pub fn check_extensions(data: &[u8]) -> Result<()> {
         r.is_err() ==> r.unwrap_err() == Syntax,
 ))]
 fn skip_body(t: &mut Tokens<'_>) -> Result<()> {
+    // The VM parses every token. Here we only need the statement boundary.
+    let bytes = t.0;
+    let mut i = 0;
+    let mut comment = false;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant t.0.len() <= old(t).0.len(),
-        decreases t.0.len(),
+        invariant i <= bytes.len(), bytes.len() == old(t).0.len(),
+        decreases bytes.len() - i,
     ))]
-    loop {
-        let tok = t.next()?;
-        if same(tok, b";") {
+    while i < bytes.len() {
+        let c = bytes[i];
+        if comment {
+            comment = c != b'\n';
+        } else if c == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-' {
+            comment = true;
+        } else if c == b';' {
+            t.0 = bytes.split_at(i + 1).1;
             return Ok(());
         }
-        if tok.len() == 0 {
-            return Err(Syntax);
-        }
+        i += 1;
     }
+    Err(Syntax)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>

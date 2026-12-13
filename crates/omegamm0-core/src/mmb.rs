@@ -197,7 +197,7 @@ enum Item {
 
 use crate::stack::Stack;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl Stack<Item, NODES> {
+impl<const N: usize> Stack<Item, N> {
     #[cfg_attr(verus_keep_ghost, verus_spec(r =>
         ensures r.is_ok() ==> final(self).len + 1 == old(self).len,
             r.is_ok() ==> old(self).slots@[final(self).len as int] == Item::Expr(r.unwrap()),
@@ -220,17 +220,17 @@ impl Stack<Item, NODES> {
     }
 }
 
-struct Machine<'a> {
-    terms: Stack<Signature<'a>, TERMS>,
-    nodes: Stack<Node, NODES>,
-    heap: Stack<Item, NODES>,
-    stack: Stack<Item, NODES>,
-    todo: Stack<Id, NODES>,
-    saved: Stack<Id, NODES>,
+struct Machine<'a, const N: usize, const T: usize> {
+    terms: Stack<Signature<'a>, T>,
+    nodes: Stack<Node, N>,
+    heap: Stack<Item, N>,
+    stack: Stack<Item, N>,
+    todo: Stack<Id, N>,
+    saved: Stack<Id, N>,
     budget: usize,
 }
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-impl<'a> Machine<'a> {
+impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(r =>
         ensures r.nodes.len == 0 && r.stack.len == 0 && r.terms.len == 0 && r.heap.len == 0,
     ))]
@@ -246,10 +246,11 @@ impl<'a> Machine<'a> {
         }
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(r =>
-        ensures r.is_ok() ==> r.unwrap() == old(self).nodes.len && final(self).nodes.len <= NODES,
+        ensures r.is_ok() ==> r.unwrap() == old(self).nodes.len && final(self).nodes.len <= N,
             r.is_ok() ==> final(self).nodes.slots@[r.unwrap() as int] == node,
     ))]
     fn alloc(&mut self, node: Node) -> Result<Id> {
+        check(N <= NODES)?;
         let id = self.nodes.len;
         self.nodes.push(node)?;
         Ok(id as Id)
@@ -486,7 +487,7 @@ impl<'a> Machine<'a> {
         mut sig: Signature<'a>,
         body: &[u8],
         theorem: bool,
-        names: &mut Stack<&'a [u8], 4096>,
+        names: &mut Stack<&'a [u8], N>,
     ) -> Result<()> {
         let primitive = !theorem && sig.plan.is_empty();
         t.need(if theorem {
@@ -497,7 +498,7 @@ impl<'a> Machine<'a> {
             b"def"
         })?;
         sig.name = t.name()?;
-        check(names.len <= 4096)?;
+        check(names.len <= N)?;
         if names.slots[..names.len].contains(&sig.name) {
             return Err(Syntax);
         }
@@ -506,7 +507,7 @@ impl<'a> Machine<'a> {
         let mut n = 0;
         check(sig.n <= ARITY)?;
         #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant n <= sig.n <= ARITY, t.0.len() < old(t).0.len(), names.len <= 4096,
+            invariant n <= sig.n <= ARITY, t.0.len() < old(t).0.len(), names.len <= N,
             decreases sig.n - n,
         ))]
         loop {
@@ -515,7 +516,7 @@ impl<'a> Machine<'a> {
             }
             let start = n;
             #[cfg_attr(verus_keep_ghost, verus_spec(
-                invariant start <= n <= sig.n <= ARITY, t.0.len() < old(t).0.len(), names.len <= 4096,
+                invariant start <= n <= sig.n <= ARITY, t.0.len() < old(t).0.len(), names.len <= N,
                 decreases t.0.len(),
             ))]
             loop {
@@ -576,6 +577,19 @@ impl<'a> Machine<'a> {
     ensures r.is_ok() ==> proof.len() >= 48 && proof@.take(8) == b"MM0B\x01\x03\0\0"@,
 ))]
 pub fn verify(target: &[u8], proof: &[u8]) -> Result<()> {
+    if proof.len() <= 32768 {
+        match verify_sized::<512, 64>(target, proof) {
+            Err(ResourceLimit) => {}
+            result => return result,
+        }
+    }
+    verify_sized::<NODES, TERMS>(target, proof)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r.is_ok() ==> proof.len() >= 48 && proof@.take(8) == b"MM0B\x01\x03\0\0"@,
+))]
+fn verify_sized<const N: usize, const T: usize>(target: &[u8], proof: &[u8]) -> Result<()> {
     let mut h = Bytes(proof);
     check(h.take(8)? == b"MM0B\x01\x03\0\0")?;
     let nt = h.number(4)?;
@@ -589,7 +603,7 @@ pub fn verify(target: &[u8], proof: &[u8]) -> Result<()> {
     let mut code = Bytes(proof.get(start..).ok_or(Proof)?);
     let mut t = Tokens(target);
     let mut names = Stack::new();
-    let mut vm = Machine::new(proof.len());
+    let mut vm = Machine::<N, T>::new(proof.len());
     t.need(b"provable")?;
     let mut expected: u8 = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(invariant expected <= 3, decreases 3 - expected))]
