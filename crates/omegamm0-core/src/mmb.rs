@@ -3,16 +3,21 @@
 //! IDs always come from this statement's arena, never directly from the file.
 use crate::{
     limits::{base, end},
-    spec::{sort, Tokens},
+    spec::{same, sort, Tokens},
     Error::*,
     Result,
 };
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 
 const ARITY: usize = 8;
 const TERMS: usize = 512;
 const NODES: usize = 4096;
 const VAR: usize = TERMS;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r.is_ok() == ok, r.is_err() ==> r.unwrap_err() == Proof,
+))]
 fn check(ok: bool) -> Result<()> {
     if ok {
         Ok(())
@@ -23,33 +28,62 @@ fn check(ok: bool) -> Result<()> {
 
 #[derive(Clone, Copy)]
 struct Bytes<'a>(&'a [u8]);
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Bytes<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() == (len <= old(self).0.len()),
+            r.is_ok() ==> r.unwrap()@ == old(self).0@.take(len as int),
+            r.is_ok() ==> final(self).0@ == old(self).0@.skip(len as int),
+            r.is_err() ==> r.unwrap_err() == Proof,
+    ))]
     fn take(&mut self, len: usize) -> Result<&'a [u8]> {
         let split = end(0, len, self.0.len()).ok_or(Proof)?;
         let (head, rest) = self.0.split_at(split);
         self.0 = rest;
         Ok(head)
     }
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() == (len <= old(self).0.len() && (len == 0 || len == 1 || len == 2 || len == 4)),
+            r.is_ok() ==> final(self).0.len() + len == old(self).0.len(),
+            r.is_ok() ==> r.unwrap() <= u32::MAX,
+    ))]
     fn number(&mut self, len: usize) -> Result<usize> {
-        let mut data = [0; 4];
-        data.get_mut(..len)
-            .ok_or(Proof)?
-            .copy_from_slice(self.take(len)?);
-        Ok(u32::from_le_bytes(data) as usize)
+        Ok(crate::reader::little(self.take(len)?).ok_or(Proof)? as usize)
     }
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> final(self).0.len() < old(self).0.len() && r.unwrap().0 < 64,
+            r.is_ok() ==> r.unwrap().0 == old(self).0@[0] % 64,
+    ))]
     fn cmd(&mut self) -> Result<(u8, usize)> {
         let tag = self.take(1)?[0];
-        let op = tag & 63;
-        let n = self.number([0, 1, 2, 4][(tag >> 6) as usize])?;
+        let (op, width) = crate::reader::split(tag);
+        let n = self.number(width)?;
         check(tag < 64 || n > 0)?;
         Ok((op, n))
     }
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() == (self.0.len() < 8 && forall|i:int| 0 <= i < self.0.len() ==> self.0@[i] == 0),
+    ))]
     fn finish(self) -> Result<()> {
-        check(self.0.len() < 8 && self.0.iter().all(|&b| b == 0))
+        check(self.0.len() < 8)?;
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant i <= self.0.len(), forall|j:int| 0 <= j < i ==> self.0@[j] == 0,
+            decreases self.0.len() - i,
+        ))]
+        while i < self.0.len() {
+            check(self.0[i] == 0)?;
+            i += 1;
+        }
+        Ok(())
     }
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> r.unwrap() < 3 && final(self).0.len() + 8 == old(self).0.len(),
+            r.is_ok() ==> r.unwrap() == old(self).0@[7],
+    ))]
     fn ty(&mut self) -> Result<u8> {
         let bytes = self.take(8)?;
-        check(bytes[..7] == [0; 7] && bytes[7] < 3)?;
+        check(same(bytes.split_at(7).0, &[0; 7]) && bytes[7] < 3)?;
         Ok(bytes[7])
     }
 }
@@ -69,37 +103,55 @@ struct Table<'a> {
     offset: usize,
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Table<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> r.unwrap().offset == offset + block.len(),
+            r.is_ok() ==> r.unwrap().headers.0.len() == count * 8,
+    ))]
     fn new(block: &'a [u8], offset: usize, count: usize) -> Result<Self> {
         let mut data = Bytes(block);
         let headers = Bytes(data.take(count.checked_mul(8).ok_or(Proof)?)?);
         Ok(Self {
             headers,
             data,
-            offset: offset + block.len(),
+            offset: offset.checked_add(block.len()).ok_or(Proof)?,
         })
     }
 
     // Requiring contiguous entries prevents overlaps and offsets into proof data.
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> r.unwrap().n <= ARITY && r.unwrap().sort < 3,
+            r.is_ok() && theorem ==> r.unwrap().n == 0 && r.unwrap().sort == 0,
+            r.is_ok() ==> final(self).headers.0.len() + 8 == old(self).headers.0.len(),
+    ))]
     fn entry(&mut self, theorem: bool) -> Result<Signature<'a>> {
         let n = self.headers.number(2)?;
         if n > ARITY {
             return Err(ResourceLimit);
         }
         let flags = self.headers.number(2)?;
-        check(self.headers.number(4)? == self.offset - self.data.0.len())?;
+        check(self.headers.number(4)? == base(self.offset, self.data.0.len()).ok_or(Proof)?)?;
         let mut sig = Signature {
             n,
+            sort: 0,
             ..Signature::default()
         };
-        for a in &mut sig.args[..n] {
-            *a = self.data.ty()?;
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant i <= n <= ARITY, sig.n == n, sig.sort == 0,
+                self.headers.0.len() + 8 == old(self).headers.0.len(),
+            decreases n - i,
+        ))]
+        while i < n {
+            sig.args[i] = self.data.ty()?;
+            i += 1;
         }
         if theorem {
             check(n == 0 && flags == 0)?
         } else {
             sig.sort = self.data.ty()?;
-            check(flags & !128 == usize::from(sig.sort))?;
+            check(flags & !128 == sig.sort as usize)?;
         }
         if theorem || flags & 128 != 0 {
             // The next entry starts at an aligned address. Reject nonzero padding.
@@ -117,6 +169,9 @@ impl<'a> Table<'a> {
         }
         Ok(sig)
     }
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r == (self.headers.0.len() == 0 && self.data.0.len() == 0),
+    ))]
     fn done(&self) -> bool {
         self.headers.0.is_empty() && self.data.0.is_empty()
     }
@@ -141,13 +196,22 @@ enum Item {
 }
 
 use crate::stack::Stack;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Stack<Item, NODES> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> final(self).len + 1 == old(self).len,
+            r.is_ok() ==> old(self).slots@[final(self).len as int] == Item::Expr(r.unwrap()),
+    ))]
     fn expr(&mut self) -> Result<Id> {
         match self.pop()? {
             Item::Expr(e) => Ok(e),
             _ => Err(Proof),
         }
     }
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> final(self).len + 1 == old(self).len,
+            r.is_ok() ==> old(self).slots@[final(self).len as int] == Item::Goal(r.unwrap().0, r.unwrap().1),
+    ))]
     fn goal(&mut self) -> Result<(Id, Id)> {
         match self.pop()? {
             Item::Goal(a, b) => Ok((a, b)),
@@ -165,7 +229,11 @@ struct Machine<'a> {
     saved: Stack<Id, NODES>,
     budget: usize,
 }
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Machine<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.nodes.len == 0 && r.stack.len == 0 && r.terms.len == 0 && r.heap.len == 0,
+    ))]
     fn new(bytes: usize) -> Self {
         Self {
             terms: Stack::new(),
@@ -177,6 +245,10 @@ impl<'a> Machine<'a> {
             budget: bytes.saturating_mul(64),
         }
     }
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> r.unwrap() == old(self).nodes.len && final(self).nodes.len <= NODES,
+            r.is_ok() ==> final(self).nodes.slots@[r.unwrap() as int] == node,
+    ))]
     fn alloc(&mut self, node: Node) -> Result<Id> {
         let id = self.nodes.len;
         self.nodes.push(node)?;
@@ -184,13 +256,25 @@ impl<'a> Machine<'a> {
     }
 
     // A unifier is checked against the declared body before any use by Unfold.
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> final(self).budget < old(self).budget && final(self).todo.len == 0,
+            final(self).nodes == old(self).nodes,
+            final(self).stack == old(self).stack,
+    ))]
     fn unify(&mut self, plan: &[u8], args: &[Id], goal: Id, mut hyp: Option<Id>) -> Result<()> {
         let mut code = Bytes(plan);
         self.saved.len = 0;
-        for &arg in args {
-            self.saved.push(arg)?;
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(invariant i <= args.len(), self.budget == old(self).budget, self.nodes == old(self).nodes, self.stack == old(self).stack, decreases args.len() - i))]
+        while i < args.len() {
+            self.saved.push(args[i])?;
+            i += 1;
         }
         self.todo.push(goal)?;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant self.budget <= old(self).budget, self.nodes == old(self).nodes, self.stack == old(self).stack,
+            decreases self.budget,
+        ))]
         loop {
             self.budget = self.budget.checked_sub(1).ok_or(ResourceLimit)?;
             match code.cmd()? {
@@ -211,8 +295,15 @@ impl<'a> Machine<'a> {
                     if op == 0x31 {
                         self.saved.push(id)?;
                     }
-                    for &child in node.children[..sig.n].iter().rev() {
-                        self.todo.push(child)?;
+                    let mut j = sig.n;
+                    check(j <= ARITY)?;
+                    #[cfg_attr(verus_keep_ghost, verus_spec(
+                        invariant j <= ARITY, self.budget < old(self).budget, self.nodes == old(self).nodes, self.stack == old(self).stack,
+                        decreases j,
+                    ))]
+                    while j > 0 {
+                        j -= 1;
+                        self.todo.push(node.children[j])?;
                     }
                 }
                 _ => return Err(Proof),
@@ -220,6 +311,10 @@ impl<'a> Machine<'a> {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> theorem == r.unwrap().1.is_some(),
+            r.is_ok() ==> final(self).stack.len == 0 && r.unwrap().0 < final(self).nodes.len,
+    ))]
     fn execute(
         &mut self,
         sig: Signature<'a>,
@@ -231,15 +326,20 @@ impl<'a> Machine<'a> {
         self.heap.len = 0;
         let mut hyp = None;
         let mut vars = [0; ARITY];
-        for (i, slot) in vars.iter_mut().enumerate().take(sig.n) {
-            *slot = self.alloc(Node {
+        let mut i = 0;
+        check(sig.n <= ARITY)?;
+        #[cfg_attr(verus_keep_ghost, verus_spec(invariant i <= sig.n <= ARITY, decreases sig.n - i))]
+        while i < sig.n {
+            vars[i] = self.alloc(Node {
                 head: (VAR + i) as u16,
                 sort: sig.args[i],
                 ..Node::default()
             })?;
-            self.heap.push(Expr(*slot))?;
+            self.heap.push(Expr(vars[i]))?;
+            i += 1;
         }
         let mut code = Bytes(body);
+        #[cfg_attr(verus_keep_ghost, verus_spec(decreases code.0.len()))]
         loop {
             match code.cmd()? {
                 (0, 0) => break,
@@ -250,7 +350,11 @@ impl<'a> Machine<'a> {
                         sort: t.sort,
                         ..Node::default()
                     };
-                    for j in (0..t.n).rev() {
+                    let mut j = t.n;
+                    check(j <= ARITY)?;
+                    #[cfg_attr(verus_keep_ghost, verus_spec(invariant j <= ARITY, decreases j))]
+                    while j > 0 {
+                        j -= 1;
                         let child = self.stack.expr()?;
                         check(self.nodes.get(child as usize)?.sort == t.args[j])?;
                         node.children[j] = child;
@@ -292,7 +396,11 @@ impl<'a> Machine<'a> {
                     let x = self.nodes.get(a as usize)?;
                     let y = self.nodes.get(b as usize)?;
                     check(x.head == y.head)?;
-                    for j in (0..self.terms.get(x.head as usize)?.n).rev() {
+                    let mut j = self.terms.get(x.head as usize)?.n;
+                    check(j <= ARITY)?;
+                    #[cfg_attr(verus_keep_ghost, verus_spec(invariant j <= ARITY, decreases j))]
+                    while j > 0 {
+                        j -= 1;
                         self.stack.push(Goal(x.children[j], y.children[j]))?;
                     }
                 }
@@ -302,7 +410,8 @@ impl<'a> Machine<'a> {
                     let x = self.nodes.get(a as usize)?;
                     let def = self.terms.get(x.head as usize)?;
                     check(!def.plan.is_empty())?;
-                    self.unify(def.plan, &x.children[..def.n], new, None)?;
+                    check(def.n <= ARITY)?;
+                    self.unify(def.plan, x.children.split_at(def.n).0, new, None)?;
                     self.stack.push(Goal(new, b))?;
                 }
                 (0x1c, 0) => {
@@ -331,10 +440,14 @@ impl<'a> Machine<'a> {
             _ => return Err(Proof),
         };
         check(self.nodes.get(goal as usize)?.sort == sig.sort)?;
-        self.unify(sig.plan, &vars[..sig.n], goal, hyp)?;
+        self.unify(sig.plan, vars.split_at(sig.n).0, goal, hyp)?;
         Ok((goal, hyp))
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> final(t).0.len() <= old(t).0.len(),
+        decreases if depth <= 160 { 161 - depth } else { 0int },
+    ))]
     fn formula(&self, t: &mut Tokens<'_>, vars: &[&[u8]], id: Id, depth: usize) -> Result<()> {
         if depth > 160 {
             return Err(ResourceLimit);
@@ -350,8 +463,12 @@ impl<'a> Machine<'a> {
             t.need(b"(")?;
         }
         t.need(sig.name)?;
-        for &child in &node.children[..sig.n] {
-            self.formula(t, vars, child, depth + 1)?;
+        let mut i = 0;
+        check(sig.n <= ARITY)?;
+        #[cfg_attr(verus_keep_ghost, verus_spec(invariant i <= sig.n <= ARITY, depth <= 160, t.0.len() <= old(t).0.len(), decreases sig.n - i))]
+        while i < sig.n {
+            self.formula(t, vars, node.children[i], depth + 1)?;
+            i += 1;
         }
         if group {
             t.need(b")")?;
@@ -359,6 +476,10 @@ impl<'a> Machine<'a> {
         Ok(())
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> final(names).len == old(names).len + 1,
+            r.is_ok() ==> final(t).0.len() < old(t).0.len(),
+    ))]
     fn declaration(
         &mut self,
         t: &mut Tokens<'a>,
@@ -376,15 +497,31 @@ impl<'a> Machine<'a> {
             b"def"
         })?;
         sig.name = t.name()?;
+        check(names.len <= 4096)?;
         if names.slots[..names.len].contains(&sig.name) {
             return Err(Syntax);
         }
         names.push(sig.name)?;
         let mut vars: [&[u8]; ARITY] = [&[]; ARITY];
         let mut n = 0;
-        while t.take(b"(")? {
+        check(sig.n <= ARITY)?;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant n <= sig.n <= ARITY, t.0.len() < old(t).0.len(), names.len <= 4096,
+            decreases sig.n - n,
+        ))]
+        loop {
+            if !t.take(b"(")? {
+                break;
+            }
             let start = n;
-            while !t.take(b":")? {
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant start <= n <= sig.n <= ARITY, t.0.len() < old(t).0.len(), names.len <= 4096,
+                decreases t.0.len(),
+            ))]
+            loop {
+                if t.take(b":")? {
+                    break;
+                }
                 let name = t.name()?;
                 if n >= sig.n
                     || vars[..n].contains(&name)
@@ -396,7 +533,13 @@ impl<'a> Machine<'a> {
                 n += 1;
             }
             let ty = sort(t)?;
-            check(start < n && sig.args[start..n].iter().all(|&a| a == ty))?;
+            check(start < n)?;
+            let mut k = start;
+            #[cfg_attr(verus_keep_ghost, verus_spec(invariant k <= n <= ARITY, decreases n - k))]
+            while k < n {
+                check(sig.args[k] == ty)?;
+                k += 1;
+            }
             t.need(b")")?;
         }
         check(n == sig.n)?;
@@ -413,12 +556,12 @@ impl<'a> Machine<'a> {
             let (goal, hyp) = self.execute(sig, body, theorem)?;
             if let Some(h) = hyp {
                 t.need(b"$")?;
-                self.formula(t, &vars[..n], h, 0)?;
+                self.formula(t, vars.split_at(n).0, h, 0)?;
                 t.need(b"$")?;
                 t.need(b">")?;
             }
             t.need(b"$")?;
-            self.formula(t, &vars[..n], goal, 0)?;
+            self.formula(t, vars.split_at(n).0, goal, 0)?;
             t.need(b"$")?;
         }
         t.need(b";")?;
@@ -429,6 +572,9 @@ impl<'a> Machine<'a> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r.is_ok() ==> proof.len() >= 48 && proof@.take(8) == b"MM0B\x01\x03\0\0"@,
+))]
 pub fn verify(target: &[u8], proof: &[u8]) -> Result<()> {
     let mut h = Bytes(proof);
     check(h.take(8)? == b"MM0B\x01\x03\0\0")?;
@@ -445,12 +591,16 @@ pub fn verify(target: &[u8], proof: &[u8]) -> Result<()> {
     let mut names = Stack::new();
     let mut vm = Machine::new(proof.len());
     t.need(b"provable")?;
-    for expected in 0..3 {
+    let mut expected: u8 = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(invariant expected <= 3, decreases 3 - expected))]
+    while expected < 3 {
         check(code.cmd()? == (4, 2))?;
         t.need(b"sort")?;
         check(sort(&mut t)? == expected)?;
+        expected += 1;
         t.need(b";")?;
     }
+    #[cfg_attr(verus_keep_ghost, verus_spec(decreases code.0.len()))]
     loop {
         let before = code.0.len();
         let (op, size) = code.cmd()?;
@@ -458,13 +608,13 @@ pub fn verify(target: &[u8], proof: &[u8]) -> Result<()> {
             break;
         }
         let body = code.take(base(size, before - code.0.len()).ok_or(Proof)?)?;
-        let sig = match op {
-            5 => terms.entry(false)?,
-            6 => thms.entry(true)?,
-            // No axiom, local declaration, or unrecognized opcode.
-            _ => return Err(Proof),
+        let theorem = crate::reader::declaration(op).ok_or(Proof)?;
+        let sig = if theorem {
+            thms.entry(true)?
+        } else {
+            terms.entry(false)?
         };
-        vm.declaration(&mut t, sig, body, op == 6, &mut names)?;
+        vm.declaration(&mut t, sig, body, theorem, &mut names)?;
     }
     check(code.0 == [0; 4] && terms.done() && thms.done() && t.next()?.is_empty())
 }

@@ -75,5 +75,23 @@ limited to 160 and each execution or unification stack to 4,096 items.
 The budget for unification commands is 64 times the binary byte count.
 The CLI reads files into memory. The library uses no allocator. The small
 fixture benchmark times repeated full in-memory checks, counting MMB bytes
-only. The 200 MB/s goal remains open. Verus coverage of stack and range
-operations does not verify the parser, VM or compiler.
+only. The 200 MB/s goal remains open. Strict Verus checks the registered core
+root, including range and stack operations, decoding, progress, and the
+prefix condition on success. The contracts do not establish equivalence
+with every MM0 inference rule or correctness of the compiler.
+
+## Compiler bootstrap
+
+The [first bootstrap task](https://github.com/the-omega-institute/omegalang/issues/4)
+uses a fixed seed compiler to produce Rust from an Omega arithmetic module.
+The next compiler consumes that Rust in trace generation. It must regenerate
+the same Rust from the same input. Compare both outputs byte for byte and
+test the generated function against an independently enumerated bit table.
+Identical outputs can share a bug. A separate verifier must continue to
+check the resulting certificates.
+
+Full self-hosting requires the parser, SSA construction and emitters to be
+expressible in Omega and built from those sources, including their own
+regeneration. A single generated arithmetic module counts as partial
+bootstrapping. The Layer 0 verifier must remain buildable without running
+the candidate compiler, so there is no circular prerequisite.

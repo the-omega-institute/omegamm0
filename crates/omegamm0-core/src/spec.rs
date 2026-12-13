@@ -1,55 +1,96 @@
-//! Omega profile: identifiers, explicit prefix expressions, no notation or imports.
-use crate::{Error, Result};
+//! Omega profile with explicit prefix expressions and no notation or imports.
+use crate::Error;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
 use Error::{IllegalDeclaration, Syntax, Witness};
+type Result<T> = core::result::Result<T, Error>;
 
 #[derive(Clone, Copy)]
 pub struct Tokens<'a>(pub &'a [u8]);
 
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r == ((48 <= c <= 57) || (65 <= c <= 90) || (97 <= c <= 122) || c == 95),
+))]
 fn ident(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || c == b'_'
+    (b'0' <= c && c <= b'9') || (b'A' <= c && c <= b'Z') || (b'a' <= c && c <= b'z') || c == b'_'
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> Tokens<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            r.is_ok() ==> r.unwrap().len() + final(self).0.len() <= old(self).0.len(),
+            r.is_ok() ==> (r.unwrap()@ + final(self).0@) =~= old(self).0@.skip(
+                old(self).0.len() - r.unwrap().len() - final(self).0.len()),
+            r.is_ok() && r.unwrap().len() == 0 ==> final(self).0.len() == 0,
+            r.is_err() ==> r.unwrap_err() == Syntax,
+    ))]
     pub fn next(&mut self) -> Result<&'a [u8]> {
-        loop {
-            self.0 = self.0.trim_ascii_start();
-            if !self.0.starts_with(b"--") {
+        let bytes = self.0;
+        let mut i = 0;
+        let mut comment = false;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant i <= bytes.len(),
+            decreases bytes.len() - i,
+        ))]
+        while i < bytes.len() {
+            let c = bytes[i];
+            if comment {
+                comment = c != b'\n';
+            } else if c == b'-' && i + 1 < bytes.len() && bytes[i + 1] == b'-' {
+                comment = true;
+            } else if !(c == b' ' || c == 9 || c == 10 || c == 12 || c == 13) {
                 break;
             }
-            let n = self
-                .0
-                .iter()
-                .position(|&c| c == b'\n')
-                .unwrap_or(self.0.len());
-            self.0 = &self.0[n..];
+            i += 1;
         }
-        let Some(&c) = self.0.first() else {
-            return Ok(&[]);
-        };
-        let n = if ident(c) {
-            self.0
-                .iter()
-                .position(|&x| !ident(x))
-                .unwrap_or(self.0.len())
-        } else if b"{}():;>$=".contains(&c) {
-            1
-        } else {
+        let (_, tail) = bytes.split_at(i);
+        self.0 = tail;
+        if tail.len() == 0 {
+            return Ok(tail);
+        }
+        let c = tail[0];
+        let mut n = 1;
+        if ident(c) {
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant 1 <= n <= tail.len(),
+                decreases tail.len() - n,
+            ))]
+            while n < tail.len() && ident(tail[n]) {
+                n += 1;
+            }
+        } else if !matches!(
+            c,
+            b'{' | b'}' | b'(' | b')' | b':' | b';' | b'>' | b'$' | b'='
+        ) {
             return Err(Syntax);
-        };
-        let (token, rest) = self.0.split_at(n);
+        }
+        let (token, rest) = tail.split_at(n);
         self.0 = rest;
         Ok(token)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            r == Ok::<bool, Error>(true) ==> final(self).0.len() + want.len() <= old(self).0.len(),
+            r != Ok::<bool, Error>(true) ==> *final(self) == *old(self),
+            r.is_err() ==> r.unwrap_err() == Syntax,
+    ))]
     pub fn take(&mut self, want: &[u8]) -> Result<bool> {
         let mut copy = *self;
-        if copy.next()? != want {
+        let got = copy.next()?;
+        if !same(got, want) {
             return Ok(false);
         }
         *self = copy;
         Ok(true)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            r.is_ok() ==> final(self).0.len() + want.len() <= old(self).0.len(),
+            r.is_err() ==> r.unwrap_err() == Syntax && *final(self) == *old(self),
+    ))]
     pub fn need(&mut self, want: &[u8]) -> Result<()> {
         if self.take(want)? {
             Ok(())
@@ -58,57 +99,109 @@ impl<'a> Tokens<'a> {
         }
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            r.is_ok() ==> r.unwrap().len() > 0 && final(self).0.len() < old(self).0.len(),
+            r.is_ok() ==> (65 <= r.unwrap()@[0] <= 90 || 97 <= r.unwrap()@[0] <= 122 || r.unwrap()@[0] == 95),
+            r.is_err() ==> r.unwrap_err() == Syntax,
+    ))]
     pub fn name(&mut self) -> Result<&'a [u8]> {
         let n = self.next()?;
-        match n.first() {
-            Some(b'a'..=b'z' | b'A'..=b'Z' | b'_') => Ok(n),
-            _ => Err(Syntax),
+        if n.len() > 0 && matches!(n[0], b'a'..=b'z' | b'A'..=b'Z' | b'_') {
+            Ok(n)
+        } else {
+            Err(Syntax)
         }
     }
 }
 
-pub fn sort(t: &mut Tokens<'_>) -> Result<u8> {
-    match t.name()? {
-        b"wff" => Ok(0),
-        b"nat" => Ok(1),
-        b"vec" => Ok(2),
-        _ => Err(Syntax),
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r == (a@ =~= b@),
+))]
+pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= a.len() == b.len(),
+            forall |j: int| 0 <= j < i ==> a@[j] == b@[j],
+        decreases a.len() - i,
+    ))]
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r.is_some() == (name.len() >= suffix.len() && name@.skip(name.len() - suffix.len()) == suffix@),
+        r.is_some() ==> r.unwrap()@ == name@.take(name.len() - suffix.len()),
+))]
+fn strip<'a>(name: &'a [u8], suffix: &[u8]) -> Option<&'a [u8]> {
+    if name.len() < suffix.len() {
+        return None;
+    }
+    let (stem, end) = name.split_at(name.len() - suffix.len());
+    if same(end, suffix) {
+        Some(stem)
+    } else {
+        None
     }
 }
 
-// Pairing is a naming constraint. Both sides must separately pass the VM.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r.is_ok() ==> r.unwrap() < 3 && final(t).0.len() < old(t).0.len(),
+        r.is_err() ==> r.unwrap_err() == Syntax,
+))]
+pub fn sort(t: &mut Tokens<'_>) -> Result<u8> {
+    let s = t.name()?;
+    if same(s, b"wff") {
+        Ok(0)
+    } else if same(s, b"nat") {
+        Ok(1)
+    } else if same(s, b"vec") {
+        Ok(2)
+    } else {
+        Err(Syntax)
+    }
+}
+
+// A converted expression may have one hypothesis. The VM checks its body.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r.is_ok() ==> data.len() >= 9,
+        r.is_err() ==> r.unwrap_err() == IllegalDeclaration || r.unwrap_err() == Witness || r.unwrap_err() == Syntax,
+))]
 pub fn check_extensions(data: &[u8]) -> Result<()> {
     let mut t = Tokens(data);
-    let mut pending = None;
+    let mut pending: Option<&[u8]> = None;
     let mut proved = false;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            t.0.len() <= data.len(),
+            proved ==> data.len() >= 9,
+            pending.is_some() ==> pending.unwrap().len() > 0,
+        decreases t.0.len(),
+    ))]
     loop {
         let kind = t.next()?;
-        if kind.is_empty() {
+        if kind.len() == 0 {
             break;
         }
-        if kind != b"def" && kind != b"theorem" {
-            return Err(IllegalDeclaration);
-        }
+        let theorem = is_theorem(kind)?;
         let name = t.name()?;
-        if kind == b"theorem" {
+        if theorem {
             proved = true;
-            if let Some(stem) = name.strip_suffix(b"_witness") {
-                if stem.is_empty() || pending.replace(stem).is_some() {
-                    return Err(Witness);
-                }
-            } else if let Some(stem) = name.strip_suffix(b"_sound") {
-                if pending.take() != Some(stem) {
-                    return Err(Witness);
-                }
-            }
+            pending = pair(pending, strip(name, b"_witness"), strip(name, b"_sound"))?;
         }
-        loop {
-            match t.next()? {
-                b";" => break,
-                b"" => return Err(Syntax),
-                _ => {}
-            }
-        }
+        skip_body(&mut t)?;
     }
     if pending.is_some() {
         return Err(Witness);
@@ -117,4 +210,74 @@ pub fn check_extensions(data: &[u8]) -> Result<()> {
         return Err(Syntax);
     }
     Ok(())
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r.is_ok() ==> final(t).0.len() < old(t).0.len(),
+        r.is_err() ==> r.unwrap_err() == Syntax,
+))]
+fn skip_body(t: &mut Tokens<'_>) -> Result<()> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant t.0.len() <= old(t).0.len(),
+        decreases t.0.len(),
+    ))]
+    loop {
+        let tok = t.next()?;
+        if same(tok, b";") {
+            return Ok(());
+        }
+        if tok.len() == 0 {
+            return Err(Syntax);
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        r.is_err() ==> r.unwrap_err() == Witness,
+        witness.is_some() ==> (
+            r.is_ok() == (pending.is_none() && witness.unwrap().len() > 0)
+            && (r.is_ok() ==> r.unwrap() == witness)
+        ),
+        witness.is_none() && sound.is_some() ==> (
+            r.is_ok() == (pending.is_some() && pending.unwrap()@ == sound.unwrap()@)
+            && (r.is_ok() ==> r.unwrap().is_none())
+        ),
+        witness.is_none() && sound.is_none() ==> r == Ok::<Option<&[u8]>, Error>(pending),
+))]
+fn pair<'a>(
+    pending: Option<&'a [u8]>,
+    witness: Option<&'a [u8]>,
+    sound: Option<&[u8]>,
+) -> Result<Option<&'a [u8]>> {
+    if let Some(stem) = witness {
+        if stem.len() == 0 || pending.is_some() {
+            return Err(Witness);
+        }
+        return Ok(Some(stem));
+    }
+    if let Some(stem) = sound {
+        return match pending {
+            Some(expected) if same(expected, stem) => Ok(None),
+            _ => Err(Witness),
+        };
+    }
+    Ok(pending)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        (r == Ok::<bool, Error>(true)) == (kind@ == b"theorem"@),
+        (r == Ok::<bool, Error>(false)) == (kind@ == b"def"@),
+        r.is_err() ==> r.unwrap_err() == IllegalDeclaration,
+))]
+fn is_theorem(kind: &[u8]) -> Result<bool> {
+    if same(kind, b"theorem") {
+        Ok(true)
+    } else if same(kind, b"def") {
+        Ok(false)
+    } else {
+        Err(IllegalDeclaration)
+    }
 }

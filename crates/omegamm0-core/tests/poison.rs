@@ -46,6 +46,22 @@ fn zero_axiom_policy() {
 }
 
 #[test]
+fn only_the_declared_theorem_encoding_survives() {
+    // The first theorem has a one-byte length and no padding. All 256
+    // tags exercise both the opcode and the encoded width against this body.
+    let mut candidate = GOOD.to_vec();
+    assert_eq!(candidate[0x406], 0x46);
+    for tag in 0..=u8::MAX {
+        candidate[0x406] = tag;
+        assert_eq!(
+            verify_strict(GENESIS, SPEC, &candidate).is_ok(),
+            tag == 0x46,
+            "theorem with tag {tag:#04x}"
+        );
+    }
+}
+
+#[test]
 fn structural_rejections() {
     for i in 0..GOOD.len() {
         assert!(

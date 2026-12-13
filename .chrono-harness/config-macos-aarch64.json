@@ -329,7 +329,7 @@
         ]
       },
       {
-        "id": "verify-omega-limits",
+        "id": "verify-omega-core",
         "consumer": "project:omega-core",
         "kind": "verus-library-verification",
         "inputs": [
