@@ -18,7 +18,8 @@
       ".chrono-harness/pr-reminders.sqlite3",
       ".chrono-harness/pr-reminders.sqlite3-journal",
       ".chrono-harness/pr-reminders.sqlite3-wal",
-      ".chrono-harness/pr-reminders.sqlite3-shm"
+      ".chrono-harness/pr-reminders.sqlite3-shm",
+      "omega_core.mmb"
     ],
     "required_inputs": [
       ".chrono-harness/ci/check.json",
@@ -35,6 +36,12 @@
           "test:rust-proof-policy-tests"
         ],
         "report_path": ".chrono-harness/state/rust-proof-policy/check.json"
+      },
+      "mm0": {
+        "tests": [
+          "test:omega-certificate"
+        ],
+        "report_path": ".chrono-harness/state/mm0/check.json"
       }
     },
     "shared_operations": {},

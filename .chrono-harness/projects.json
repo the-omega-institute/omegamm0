@@ -4,7 +4,9 @@
   "owners": [
     "host",
     "host-registrations",
-    "rust-proof-policy-tests"
+    "rust-proof-policy-tests",
+    "omega-core",
+    "omega-certificate"
   ],
   "projects": [
     {
@@ -37,6 +39,39 @@
           "argv": [
             "rust-contracts",
             ".chrono-harness/config.json"
+          ]
+        }
+      }
+    },
+    {
+      "id": "omega-core",
+      "kind": "production",
+      "language": "mm0",
+      "manifest": "spec/omega_core.mm0.draft",
+      "test_project": "omega-certificate",
+      "actions": {
+        "verify": {
+          "operation": "verify.omega-certificate",
+          "tool": "sh",
+          "argv": [
+            "verify.sh",
+            "--verify-only"
+          ]
+        }
+      }
+    },
+    {
+      "id": "omega-certificate",
+      "kind": "test",
+      "language": "mm0",
+      "manifest": "omega_core.mm1",
+      "tests_for": "omega-core",
+      "actions": {
+        "execute": {
+          "operation": "validate.omega-proof",
+          "tool": "sh",
+          "argv": [
+            "verify.sh"
           ]
         }
       }
