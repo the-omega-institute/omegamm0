@@ -1,7 +1,22 @@
 {
   "schema": 2,
-  "repository": "chrono-harness/chrono-harness-template",
+  "repository": "the-omega-institute/omegamm0",
   "requirements": [
+    {
+      "id": "omega/genesis",
+      "title": "独立核对零公理 MM0 离散计算",
+      "behavior": "读者核对未签署规格中的位运算、有限程序和有理格点，构建者用 MM1 生成证书，再由 C 内核按独立规格校验。",
+      "acceptance": [
+        "零条公理，算术覆盖零、跨位进借位、相等、不足和一百位进位。",
+        "从 [4,6,0] 按 5/2、5/3 的首匹配顺序，经十步到 [0,0,10]，展示每次跳过及最终停机。",
+        "核对 48 个有符号置换的生成元作用和六个最小位移在固定正分母下的像。",
+        "sh verify.sh 输出可由 mm0-c 对照规格独立接受的证书，改错预期值时拒绝。"
+      ],
+      "requires": [],
+      "evidence": [
+        "https://github.com/the-omega-institute/omegamm0/issues/1"
+      ]
+    },
     {
       "id": "template/install-new-template-host",
       "title": "从绿色模板首次安装",

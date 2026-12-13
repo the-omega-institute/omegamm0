@@ -1,28 +1,25 @@
-# Chrono Harness 仓库起点
+# 在 MM0 上运行 OmegaMath
 
-[English](README.md)
+[English](README.md) · [第一阶段路线图](https://github.com/the-omega-institute/omegamm0/issues/1) · [需求目录](spec/catalog.json)
 
-点击 GitHub 的 **Use this template → Create a new repository**，创建并克隆你的仓库。安装 mise 后，在仓库根目录执行以下命令。
+本仓移植二进制运算、首匹配 FRACTRAN 和有理格点对称。[审阅草案](spec/omega_core.mm0.draft) 有零条公理和 18 条带前提的转换定理。[MM1](omega_core.mm1) 提供证明。正式规格由持有人管理，当前草案未经签署。
 
-```sh
-mise trust
-mise run harness-setup
-```
+## 生成与复核
 
-安装器查询 GitHub 发行时沿用显式 CI 凭据或本机 `gh` 的 github.com 登录。可运行 `gh auth status --hostname github.com` 核对。没有凭据时，公开查询共用 GitHub 的匿名配额。请勿把令牌写入模板答案或版本文件。
+在 Linux 仓库根目录执行 `sh verify.sh`。需要 sh、curl、tar、coreutils、GCC、支持 2024 edition 的 Rust 和 Cargo，以及访问 GitHub 和 crates.io 的网络。脚本核对源码归档的 SHA-256，按 Cargo 锁文件构建工具。MM1 编译有警告就失败。C 内核通过后才替换根目录的 `omega_core.mmb`。命令失败时，旧证书不能作为本次通过的证据。CI 将证书和草案保存在共享的 `chrono-unit-rust-proof-policy` 归档中，保留一天。
 
-从 `main` 创建的仓库按模板记录的精确版本安装各正式组件。`dev` 分支使用组件预览版。安装时校验当前平台的 SHA-256。可用 Copier 为各工具分别保存正式版、测试版或精确标签，也可在单次安装时覆盖这些选择。[混合选版与单次覆盖示例](.chrono-harness/TEMPLATE.zh-CN.md#保存各工具的版本选择) · [默认工具发行进度](https://github.com/chrono-harness/chrono-harness-main/issues/15)
+复核现有证书可运行 `sh verify.sh --verify-only`，只构建 C 校验器。已安装校验器时可以离线执行 `mm0-c omega_core.mmb < spec/omega_core.mm0.draft`。请独立保存认可的规格版本。校验成功不能证明谁签署了规格。
 
-首次安装会从 origin 识别 GitHub 仓库与默认分支。运行 `mise current` 查看实际采用的版本。AI 打开根目录的 AGENTS.md 或 CLAUDE.md 即可阅读默认工作规则。
+[构建入口](verify.sh) 固定使用[组织维护分支](https://github.com/the-omega-institute/mm0/tree/omega)的具体提交。编译器包含[阻止错误输入导出](https://github.com/digama0/mm0/pull/218)和[复用展开参数](https://github.com/digama0/mm0/pull/219)两项修复。C 校验器与[上游 0d414c0](https://github.com/digama0/mm0/tree/0d414c0bfdaaeb7fea571895127abc1fa5a3d956/mm0-c)一致。待上游合入两项修复、两个复现样例和本仓证书均通过后，可切回上游版本。
 
-仓库的默认分支可以称为 `trunk` 等任意有效分支名。首次推送从事件读取默认分支。本地设置为该分支及 `dev`、`main` 生成区分大小写的原生过滤器。新仓以默认分支的无父提交为基线创建登记工作树，在第一张 PR 中提交生成的工作流和宿主答案，更改默认分支名后重新运行设置。普通 PR 检查固定合并提交，落地推送检查该事件的 before 和 after。
+## 如何读证明
 
-添加第一个业务文件时，在 [FILEMAP.json](.chrono-harness/FILEMAP.json) 登记它的路径、负责方和受影响的检查。可对照模板的 `.chrono-harness/verification/template_setup.rs`，按[文件登记说明](.chrono-harness/TEMPLATE.zh-CN.md#添加业务文件)把源码连到实际测试。
+依据 [MM0 推理规则](https://github.com/digama0/mm0/blob/0d414c0bfdaaeb7fea571895127abc1fa5a3d956/mm0.md#verification)，没有公理也没有假设时，无法导出第一条无前提命题。每条定理以预期观测为假设，要求展开计算表达式后得到相同观测。只改一边的结果，转换就会失败。所有命题都不可证的解释仍然成立。人需要核对表达式对应的输入和数学含义。
 
-GitHub Actions 依赖默认每日检查。频率、更新范围和自动合并可按仓库调整。[设置或停用 Dependabot](.chrono-harness/TEMPLATE.zh-CN.md#依赖更新)
+**算术共六条。** 最外层是最低位。`b0 n` 表示两倍，`b1 n` 表示两倍加一。`a110` 表示两个输入位都是 1，进入该位的进位为 0。它写出 0 并选取带进位的高位分支。未选分支填入 `dead`。加减各有八种情况。判断 x ≤ y 时计算 y − x，末端出现 `deficit` 表示不足。MM1 的 `arithmetic` 宏在工具资源限制内按常量逐位构造证明。审阅时要核对位名和相邻进位。样例包含零、5 + 3、8 − 1、相等、不足和 (2^100 − 1) + 1。
 
-默认安装全部组件。工具选装、增补本仓指令和 Issue 路线图见[使用说明](.chrono-harness/TEMPLATE.zh-CN.md)。已有项目使用 [Copier 配方](https://github.com/chrono-harness/chrono-harness-copier)。组件清单和开发入口见 [Chrono Harness](https://github.com/chrono-harness/chrono-harness-main)。
+**FRACTRAN 共一条。** 对照 [OmegaMath 的 Step](https://github.com/the-omega-institute/omegamath/blob/2fa25f5ccbfbe3297bab86362421975c0f83e365/src/OmegaMath/Computability/Fractran.lean)，解释器先查存储的分母。分量不足时记录槽位，继续检查下一条。首次命中时，状态减去分母指数再加分子指数，然后从程序头重新开始。三个槽位对应 2、3、5 的指数，各为 0 到 15。程序依次为 5/2、5/3。初态 [4,6,0] 同时满足两条，首步应为 [3,6,1]。前四步用第一条，后六步用第二条，最后在 [0,0,10] 验证两次失败并停机。规格固定这条轨迹和逐位操作。证书不含对任意程序的确定性或素因子分解定理。
 
-模板维护者在功能 PR 中更新相应条款。可按稳定 ID 查阅依赖及已登记的版本记录。[chrono-harness-template 的产品规范](spec/catalog.json) · [版本与发布规范](https://github.com/chrono-harness/chrono-harness-main/blob/dev/spec/versions.md)
+**几何共十一条。** 沿用 [OctantEdgeSum](https://github.com/the-omega-institute/omegamath/blob/2fa25f5ccbfbe3297bab86362421975c0f83e365/src/OmegaMath/Geometry/OctantEdgeSum.lean) 的坐标镜像思路。这里扩展为三个带符号二进制分子，共用固定正分母 d。将大写 X 取为小写 x 的相反数，其他坐标同理。相邻交换重排六种轴序，三个反射重排八组符号。任意置换能分解为相邻交换，任意符号选择能由反射得到。最后六条核对六个单位位移在全部 48 个变换下的像。最近邻图中每条边长 1/d，最小正路径长度也是 1/d。从生成元推得闭合以及从边长推得图距离的论证在证书外。连续球面的测地线不在此模型内。
 
-语言选项保存在 Copier 答案中。首次设置并提交后，可按[切换项目语言](.chrono-harness/TEMPLATE.zh-CN.md#language)切换工作指南和贡献表单。
+维护者可从[宿主指南](.chrono-harness/USAGE.md)和[文件登记](.chrono-harness/FILEMAP.json)查找本地与 CI 入口。
