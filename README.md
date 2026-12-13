@@ -6,7 +6,7 @@ Verify a binary computation, a ten-step ordered FRACTRAN run and the signed symm
 
 ## Build and verify
 
-On Linux, run `sh verify.sh` from the checkout root. It needs sh, curl, tar, coreutils, GCC, Rust with Cargo supporting edition 2024 and network access to GitHub and crates.io. The script checks the archive digest and uses Cargo's lockfile. It compiles MM1 with warnings treated as errors. It replaces `omega_core.mmb` only after independent C verification. A nonzero exit leaves any earlier certificate unconfirmed for this run. CI keeps the certificate and draft together in the MM0 unit artifact for one day.
+On Linux, run `sh verify.sh` from the checkout root. It needs sh, curl, tar, coreutils, GCC, Rust with Cargo supporting edition 2024 and network access to GitHub and crates.io. The script checks the archive digest and uses Cargo's lockfile. It compiles MM1 with warnings treated as errors. It replaces `omega_core.mmb` only after independent C verification. A nonzero exit leaves any earlier certificate unconfirmed for this run. CI keeps the certificate and draft together in the shared `chrono-unit-rust-proof-policy` artifact for one day.
 
 For an existing certificate, `sh verify.sh --verify-only` builds just the C verifier and checks the pair. With that verifier installed, the offline verification command is `mm0-c omega_core.mmb < spec/omega_core.mm0.draft`. Pin the specification separately before trusting a result. Matching files do not establish authorship or approval.
 

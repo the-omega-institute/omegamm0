@@ -33,15 +33,10 @@
     "units": {
       "rust-proof-policy": {
         "tests": [
-          "test:rust-proof-policy-tests"
-        ],
-        "report_path": ".chrono-harness/state/rust-proof-policy/check.json"
-      },
-      "mm0": {
-        "tests": [
+          "test:rust-proof-policy-tests",
           "test:omega-certificate"
         ],
-        "report_path": ".chrono-harness/state/mm0/check.json"
+        "report_path": ".chrono-harness/state/rust-proof-policy/check.json"
       }
     },
     "shared_operations": {},

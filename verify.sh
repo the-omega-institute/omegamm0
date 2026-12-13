@@ -29,7 +29,7 @@ else
   "$work/target/debug/mm0-rs" compile -W omega_core.mm1 "$work/omega_core.mmb"
   "$work/mm0-c" "$work/omega_core.mmb" < "$spec"
   mv "$work/omega_core.mmb" omega_core.mmb
-  mkdir -p .chrono-harness/state/mm0
-  cp omega_core.mmb "$spec" .chrono-harness/state/mm0/
+  mkdir -p .chrono-harness/state/rust-proof-policy
+  cp omega_core.mmb "$spec" .chrono-harness/state/rust-proof-policy/
 fi
 sha256sum omega_core.mmb "$spec"

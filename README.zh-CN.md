@@ -6,7 +6,7 @@
 
 ## 生成与复核
 
-在 Linux 仓库根目录执行 `sh verify.sh`。需要 sh、curl、tar、coreutils、GCC、支持 2024 edition 的 Rust 和 Cargo，以及访问 GitHub 和 crates.io 的网络。脚本核对源码归档的 SHA-256，按 Cargo 锁文件构建工具。MM1 编译有警告就失败。C 内核通过后才替换根目录的 `omega_core.mmb`。命令失败时，旧证书不能作为本次通过的证据。CI 的 MM0 任务将证书和草案一起保留一天。
+在 Linux 仓库根目录执行 `sh verify.sh`。需要 sh、curl、tar、coreutils、GCC、支持 2024 edition 的 Rust 和 Cargo，以及访问 GitHub 和 crates.io 的网络。脚本核对源码归档的 SHA-256，按 Cargo 锁文件构建工具。MM1 编译有警告就失败。C 内核通过后才替换根目录的 `omega_core.mmb`。命令失败时，旧证书不能作为本次通过的证据。CI 将证书和草案保存在共享的 `chrono-unit-rust-proof-policy` 归档中，保留一天。
 
 复核现有证书可运行 `sh verify.sh --verify-only`，只构建 C 校验器。已安装校验器时可以离线执行 `mm0-c omega_core.mmb < spec/omega_core.mm0.draft`。请独立保存认可的规格版本。校验成功不能证明谁签署了规格。
 
