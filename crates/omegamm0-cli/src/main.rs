@@ -1,46 +1,75 @@
 #![forbid(unsafe_code)]
 
-use omegamm0_core::{verify_finite, verify_strict, Error, GENESIS};
+use omegamm0_core::{verify_finite, verify_strict, verify_substitution, Error, GENESIS};
 use sha2::{Digest, Sha256};
 use std::{env, fs, process::ExitCode};
 
-// verus-boundary 6f8aa978366e780f7c3bb4a295ba753867f0ae2b552c4999d7891b36b6498347 Reads OS arguments and files, calls the strict verifier and prints file digests.
+// verus-boundary 7d500c7268a4b3d1c40efb34a854c12f9bf3d145c13fc73244c8738654901bc5 Reads OS arguments and files, matches the requested rule digest, calls the verifier and prints file digests.
 fn run() -> Result<(), (u8, String)> {
     let mut args = env::args_os().skip(1);
     let usage = || {
-        (2, "usage: omegamm0-cli verify --genesis FILE --target FILE --proof FILE --require-witness\n       omegamm0-cli finite --circuit FILE --witness FILE --lrat FILE".to_owned())
+        (2, "usage: omegamm0-cli verify --genesis FILE --target FILE --proof FILE --require-witness\n       omegamm0-cli finite --circuit FILE --witness FILE --lrat FILE\n       omegamm0-cli substitute --before FILE --after FILE --map FILE --lemma STEM --sha256 HEX".to_owned())
     };
-    let finite = match args.next().as_deref().and_then(|s| s.to_str()) {
-        Some("verify") => false,
-        Some("finite") => true,
+    let command = args.next().ok_or_else(usage)?;
+    let keys: &[&str] = match command.to_str() {
+        Some("verify") => &["--genesis", "--target", "--proof"],
+        Some("finite") => &["--circuit", "--witness", "--lrat"],
+        Some("substitute") => &["--before", "--after", "--map", "--lemma", "--sha256"],
         _ => return Err(usage()),
     };
-    let mut paths = [None, None, None];
+    let mut paths = vec![None; keys.len()];
     let mut witness = false;
     while let Some(key) = args.next() {
-        let slot = match (finite, key.to_str()) {
-            (false, Some("--genesis")) | (true, Some("--circuit")) => 0,
-            (false, Some("--target")) | (true, Some("--witness")) => 1,
-            (false, Some("--proof")) | (true, Some("--lrat")) => 2,
-            (false, Some("--require-witness")) if !witness => {
-                witness = true;
-                continue;
-            }
-            _ => return Err(usage()),
-        };
+        if command == "verify" && key == "--require-witness" && !witness {
+            witness = true;
+            continue;
+        }
+        let slot = keys.iter().position(|k| key == *k).ok_or_else(usage)?;
         if paths[slot].is_some() {
             return Err(usage());
         }
         paths[slot] = Some(args.next().ok_or_else(usage)?);
     }
-    if !finite && !witness {
+    if command == "verify" && !witness {
         return Err(usage());
     }
-    let read = |i: usize| {
-        let path = paths[i].as_ref().ok_or_else(usage)?;
-        fs::read(path).map_err(|err| (3, format!("{path:?}: {err}")))
-    };
-    if finite {
+    let arg = |i: usize| paths[i].as_ref().ok_or_else(usage);
+    let file =
+        |path: &std::ffi::OsString| fs::read(path).map_err(|err| (3, format!("{path:?}: {err}")));
+    let read = |i: usize| file(arg(i)?);
+    if command == "substitute" {
+        let rule = |suffix: &str| {
+            let mut path = arg(3)?.clone();
+            path.push(suffix);
+            file(&path)
+        };
+        let expected = arg(4)?.to_str().ok_or_else(usage)?;
+        let lemma = rule(".ocirc")?;
+        let hash = format!("{:x}", Sha256::digest(&lemma));
+        if hash != expected {
+            return Err((Error::Proof as u8, "RULE_DIGEST_MISMATCH".into()));
+        }
+        let before = read(0)?;
+        let after = read(1)?;
+        let plan = read(2)?;
+        verify_substitution(
+            &before,
+            &after,
+            &lemma,
+            &rule(".witness")?,
+            &rule(".lrat")?,
+            &plan,
+        )
+        .map_err(|err| (err as u8, format!("invalid substitution: {err:?}")))?;
+        println!(
+            "verified before={:x} after={:x} map={:x} lemma={hash}",
+            Sha256::digest(&before),
+            Sha256::digest(&after),
+            Sha256::digest(&plan)
+        );
+        return Ok(());
+    }
+    if command == "finite" {
         let circuit = read(0)?;
         let input = read(1)?;
         let lrat = read(2)?;

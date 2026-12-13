@@ -456,3 +456,275 @@ pub fn verify_finite(circuit: &[u8], witness: &[u8], lrat: &[u8]) -> Result<()> 
     }
     Err(Proof)
 }
+
+/// Retained wire IDs after a checked OS01 substitution. The table borrows
+/// exactly the map in the plan, so site data cannot alias additional wires.
+pub struct WireMap<'a> {
+    fixed: usize,
+    table: &'a [u8],
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl WireMap<'_> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> 0 < wire < WIRES && r.unwrap() < WIRES,
+            r.is_ok() && wire <= self.fixed ==> r.unwrap() == wire,
+    ))]
+    fn raw(&self, wire: usize) -> Result<usize> {
+        if wire == 0 || wire >= WIRES {
+            return Err(Proof);
+        }
+        if wire <= self.fixed {
+            return Ok(wire);
+        }
+        word(self.table, 2 * (wire - self.fixed - 1))
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> 0 < wire && 0 < r.unwrap() < WIRES,
+    ))]
+    fn required(&self, wire: usize) -> Result<usize> {
+        let w = self.raw(wire)?;
+        if w == 0 {
+            return Err(Proof);
+        }
+        Ok(w)
+    }
+
+    /// Deleted wires and IDs outside the original graph have no image.
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_some() ==> wire > 0 && r.unwrap() > 0,
+    ))]
+    pub fn image(&self, wire: u16) -> Option<u16> {
+        match self.required(wire as usize) {
+            Ok(w) => Some(w as u16),
+            Err(_) => None,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Circuit<'_> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> 2 + self.inputs < z < WIRES && 0 < x < z && 0 < y < z,
+    ))]
+    fn matches_gate(&self, z: usize, x: usize, y: usize) -> Result<()> {
+        if self.inputs >= WIRES || z <= 2 + self.inputs {
+            return Err(Proof);
+        }
+        let (a, b, _) = self.gate(z - self.inputs - 3)?;
+        if (x == a && y == b) || (x == b && y == a) {
+            Ok(())
+        } else {
+            Err(Proof)
+        }
+    }
+
+    // The last four gates compare the two templates on ALL inputs.
+    // Left gates precede right gates. A primary right output needs no gates.
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r.is_ok() ==> ({
+            let (left, right, p) = r.unwrap();
+            &&& self.filter == 2 && self.bad == p + 3 && self.gates >= 5
+            &&& 2 + self.inputs < left < p < WIRES
+            &&& 0 < right < p
+            &&& (right <= 2 + self.inputs && left + 1 == p ||
+                left < right && right + 1 == p)
+        }),
+    ))]
+    fn comparison(&self) -> Result<(usize, usize, usize)> {
+        if self.filter != 2 || self.gates < 5 {
+            return Err(Proof);
+        }
+        let i = self.gates - 4;
+        let (left, right, p) = self.gate(i)?;
+        if left <= self.inputs + 2
+            || !(right <= self.inputs + 2 && left + 1 == p || left < right && right + 1 == p)
+            || self.bad != p + 3
+            || self.gate(i + 1)? != (left, p, p + 1)
+            || self.gate(i + 2)? != (right, p, p + 2)
+            || self.gate(i + 3)? != (p + 1, p + 2, p + 3)
+        {
+            return Err(Proof);
+        }
+        Ok((left, right, p))
+    }
+}
+
+// Right template inputs use already checked images of earlier old wires.
+// Right internal gates live in the new graph and cannot cite left internals.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r.is_ok() ==> 0 < r.unwrap() < WIRES,
+))]
+fn right_wire(
+    bindings: &WireMap<'_>,
+    map: &WireMap<'_>,
+    inputs: usize,
+    left: usize,
+    id: usize,
+) -> Result<usize> {
+    if inputs >= WIRES {
+        return Err(Proof);
+    }
+    let w = bindings.required(id)?;
+    if id <= inputs + 2 {
+        map.required(w)
+    } else if id > left {
+        Ok(w)
+    } else {
+        Err(Proof)
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r.is_ok() ==> z > 0 && target > 0,
+))]
+fn check_site(
+    old_graph: &Circuit<'_>,
+    new_graph: &Circuit<'_>,
+    rule: &Circuit<'_>,
+    map: &WireMap<'_>,
+    record: &[u8],
+    z: usize,
+    target: usize,
+    left: usize,
+    right: usize,
+) -> Result<()> {
+    let bindings = WireMap {
+        fixed: 2,
+        table: record,
+    };
+    if z == 0
+        || target == 0
+        || bindings.required(left)? != z
+        || rule.inputs >= WIRES
+        || rule.gates < 5
+    {
+        return Err(Proof);
+    }
+    let mut input = 3;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant rule.inputs < WIRES, 3 <= input <= rule.inputs + 3,
+        decreases rule.inputs + 3 - input,
+    ))]
+    while input <= rule.inputs + 2 {
+        let w = bindings.required(input)?;
+        if w >= z {
+            return Err(Proof);
+        }
+        map.required(w)?;
+        input += 1;
+    }
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant rule.gates >= 5, i <= rule.gates - 4,
+        decreases rule.gates - 4 - i,
+    ))]
+    while i < rule.gates - 4 {
+        let (a, b, t) = rule.gate(i)?;
+        let actual = bindings.required(t)?;
+        if t <= left {
+            if actual > z {
+                return Err(Proof);
+            }
+            old_graph.matches_gate(actual, bindings.required(a)?, bindings.required(b)?)?;
+        } else {
+            new_graph.matches_gate(
+                actual,
+                right_wire(&bindings, map, rule.inputs, left, a)?,
+                right_wire(&bindings, map, rule.inputs, left, b)?,
+            )?;
+        }
+        i += 1;
+    }
+    if right_wire(&bindings, map, rule.inputs, left, right)? != target {
+        return Err(Proof);
+    }
+    Ok(())
+}
+
+/// Verify one unconditional equivalence, then replay all specified uses.
+/// This checks both public roots. Consumers must also remap any other
+/// observable wires via the returned table and check the intended claim.
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r.is_ok() ==> 4 < plan.len() <= 16 * 1024 * 1024 && before.len() >= 16 &&
+        after.len() >= 12 && lemma.len() >= 32 && witness.len() > 0 && lrat.len() > 0,
+))]
+pub fn verify_substitution<'a>(
+    before: &[u8],
+    after: &[u8],
+    lemma: &[u8],
+    witness: &[u8],
+    lrat: &[u8],
+    plan: &'a [u8],
+) -> Result<WireMap<'a>> {
+    if plan.len() > LIMIT {
+        return Err(ResourceLimit);
+    }
+    let source = Circuit::parse(before)?;
+    let dest = Circuit::parse(after)?;
+    let rule = Circuit::parse(lemma)?;
+    let (left, right, p) = rule.comparison()?;
+    let start = 4 + 2 * source.gates;
+    if source.gates == 0
+        || source.inputs != dest.inputs
+        || plan.len() <= start
+        || plan.split_at(4).0 != b"OS01"
+    {
+        return Err(Proof);
+    }
+    let (_, data) = plan.split_at(4);
+    let (table, mut sites) = data.split_at(2 * source.gates);
+    let map = WireMap {
+        fixed: source.inputs + 2,
+        table,
+    };
+    if map.required(source.filter)? != dest.filter || map.required(source.bad)? != dest.bad {
+        return Err(Proof);
+    }
+    verify_finite(lemma, witness, lrat)?;
+    let mut j = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant j <= dest.gates,
+        decreases dest.gates - j,
+    ))]
+    while j < dest.gates {
+        dest.gate(j)?;
+        j += 1;
+    }
+    let size = 2 * (p - 2);
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= source.gates, size >= 2,
+        decreases source.gates - i,
+    ))]
+    while i < source.gates {
+        let (a, b, z) = source.gate(i)?;
+        let target = map.raw(z)?;
+        if !sites.is_empty() && word(sites, 0)? == z {
+            if sites.len() < size {
+                return Err(Proof);
+            }
+            let (site, rest) = sites.split_at(size);
+            check_site(
+                &source,
+                &dest,
+                &rule,
+                &map,
+                site.split_at(2).1,
+                z,
+                target,
+                left,
+                right,
+            )?;
+            sites = rest;
+        } else if target != 0 {
+            dest.matches_gate(target, map.required(a)?, map.required(b)?)?;
+        }
+        i += 1;
+    }
+    if !sites.is_empty() {
+        return Err(Proof);
+    }
+    Ok(map)
+}
