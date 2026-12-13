@@ -6,7 +6,7 @@
 use vstd::prelude::*;
 
 mod finite;
-pub use finite::verify_finite;
+pub use finite::{verify_finite, verify_substitution, WireMap};
 mod limits;
 mod mmb;
 mod reader;

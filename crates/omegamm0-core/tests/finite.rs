@@ -1,4 +1,4 @@
-use omegamm0_core::{verify_finite, Error};
+use omegamm0_core::{verify_finite, verify_substitution, Error};
 
 fn circuit(bits: u16, gates: &[(u16, u16)], filter: u16, bad: u16) -> Vec<u8> {
     let mut c = b"OC01".to_vec();
@@ -133,4 +133,114 @@ fn circuit_and_proof_limits() {
         verify_finite(&max, &[0; 8192], rows.as_bytes()),
         Err(Error::ResourceLimit)
     );
+}
+
+fn plan(words: &[u16]) -> Vec<u8> {
+    let mut out = b"OS01".to_vec();
+    for w in words {
+        out.extend(w.to_le_bytes());
+    }
+    out
+}
+
+const XOR_ZERO: &[(u16, u16)] = &[(3, 3), (3, 4), (5, 5), (6, 1), (6, 7), (1, 7), (8, 9)];
+const PROOF: &[u8] = b"26 3 0 1 6 11 15 18 23 25 0\n27 -3 0 1 5 7 11 15 18 23 25 0\n28 0 26 27 0\n";
+
+#[test]
+fn reuse_a_rule_and_preserve_all_retained_wires() {
+    let gates = [(3, 3), (5, 3), (6, 6), (4, 4), (8, 4), (9, 9), (7, 10)];
+    let before = circuit(2, &gates, 11, 10);
+    let after = circuit(2, &[(1, 1)], 5, 1);
+    let rule = circuit(1, XOR_ZERO, 2, 10);
+    let words = [0, 0, 1, 0, 0, 1, 5, 7, 3, 5, 6, 7, 10, 4, 8, 9, 10];
+    let data = plan(&words);
+    let map = verify_substitution(&before, &after, &rule, &[0], PROOF, &data).unwrap();
+    assert_eq!(
+        (0..=12)
+            .map(|w| map.image(w).unwrap_or(0))
+            .collect::<Vec<_>>(),
+        [0, 1, 2, 3, 4, 0, 0, 1, 0, 0, 1, 5, 0]
+    );
+    assert_eq!(map.image(u16::MAX), None);
+
+    let valid = |src: &[u8], dst: &[u8], p: &[u8]| {
+        verify_substitution(src, dst, &rule, &[1], PROOF, p).is_ok()
+    };
+    for i in 0..data.len() {
+        assert!(!valid(&before, &after, &data[..i]));
+        let mut damaged = data.clone();
+        damaged[i] ^= 1;
+        assert!(!valid(&before, &after, &damaged), "plan byte {i}");
+    }
+    let mut duplicate = data.clone();
+    duplicate.extend(&data[data.len() - 10..]);
+    assert!(!valid(&before, &after, &duplicate));
+    let mut wrong = gates;
+    wrong[0] = (3, 4); // x and y happen to agree for the witness only.
+    assert!(!valid(&circuit(2, &wrong, 11, 10), &after, &data));
+    for dst in [
+        circuit(2, &[(1, 1)], 2, 1),
+        circuit(2, &[(1, 1)], 5, 3),
+        circuit(2, &[(1, 4)], 5, 1),
+        circuit(2, &[(1, 1), (6, 6)], 5, 1),
+        circuit(3, &[(1, 1)], 5, 1),
+    ] {
+        assert!(!valid(&before, &dst, &data));
+    }
+    let mut deleted = words;
+    deleted[2] = 0;
+    assert!(!valid(&before, &after, &plan(&deleted)));
+    let mut cyclic = gates.to_vec();
+    cyclic.push((12, 1));
+    let mut extra = words.to_vec();
+    extra.insert(7, 0);
+    assert!(!valid(&circuit(2, &cyclic, 11, 10), &after, &plan(&extra)));
+}
+
+#[test]
+fn reject_a_valid_proof_of_a_different_claim() {
+    let before = circuit(1, &XOR_ZERO[..3], 2, 6);
+    let after = circuit(1, &[], 2, 1);
+    let data = plan(&[0, 0, 1, 6, 3, 4, 5, 6]);
+    let rule = circuit(1, XOR_ZERO, 2, 10);
+    let restricted = circuit(1, XOR_ZERO, 3, 10);
+    let fake = circuit(1, XOR_ZERO, 2, 1);
+    for (c, p) in [(&restricted, PROOF), (&fake, &b"26 0 1 25 0\n"[..])] {
+        assert!(verify_finite(c, &[1], p).is_ok());
+        assert!(verify_substitution(&before, &after, c, &[1], p, &data).is_err());
+    }
+    let mut swapped = XOR_ZERO.to_vec();
+    swapped[6] = (9, 8);
+    let suffix = circuit(1, &swapped, 2, 10);
+    assert!(verify_finite(&suffix, &[0], PROOF).is_ok());
+    assert!(verify_substitution(&before, &after, &suffix, &[0], PROOF, &data).is_err());
+    assert!(verify_substitution(&before, &after, &rule, &[2], PROOF, &data).is_err());
+    assert!(verify_substitution(
+        &before,
+        &after,
+        &rule,
+        &[0],
+        &PROOF[..PROOF.len() - 1],
+        &data
+    )
+    .is_err());
+    let huge = vec![0; 16 * 1024 * 1024 + 1];
+    assert!(matches!(
+        verify_substitution(&before, &after, &rule, &[0], PROOF, &huge),
+        Err(Error::ResourceLimit)
+    ));
+}
+
+#[test]
+fn right_hand_gate_uses_the_mapped_input() {
+    // NAND(x,x) = NAND(x,true). The second site uses the first output.
+    let rule = circuit(1, &[(3, 3), (3, 2), (4, 5), (4, 6), (5, 6), (7, 8)], 2, 9);
+    let proof = b"23 3 0 3 6 11 13 16 20 22 0\n24 -3 0 5 2 8 12 15 20 22 0\n25 0 23 24 0\n";
+    let before = circuit(1, &[(3, 3), (4, 4)], 2, 5);
+    let after = circuit(1, &[(2, 2), (2, 3), (5, 2)], 2, 6);
+    let data = plan(&[5, 6, 4, 3, 4, 5, 5, 4, 5, 6]);
+    let result = verify_substitution(&before, &after, &rule, &[1], proof, &data).unwrap();
+    assert_eq!(result.image(4), Some(5));
+    let stale = circuit(1, &[(2, 2), (2, 3), (4, 2)], 2, 6);
+    assert!(verify_substitution(&before, &stale, &rule, &[1], proof, &data).is_err());
 }

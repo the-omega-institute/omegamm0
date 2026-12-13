@@ -124,6 +124,52 @@ Verus checks bounds, progress and the contracts in the core, including
 the NAND truth function. Soundness of the full proof checker remains
 a separate review obligation.
 
+## Reusing an equivalence
+
+```sh
+omegamm0-cli substitute --before original.ocirc --after reduced.ocirc \
+  --map changes.osub --lemma rule --sha256 "$expected_rule_digest"
+```
+
+Supply the expected lowercase SHA-256 of `rule.ocirc` independently. The
+CLI checks it and passes the circuit, `rule.witness` and `rule.lrat` to the
+core. A digest alone cannot prove the rule. The core checks the proof once
+per plan with filter wire 2 (true). For example, XOR(x,x) may become false.
+XOR(x,y) also evaluates to false at (0,0), but the old wiring fails the
+repeated-input check.
+
+The last four NAND gates of the rule must compute XOR in this exact
+order, with failure wire p+3.
+
+```text
+p = NAND(L,R)    p+1 = NAND(L,p)    p+2 = NAND(R,p)    p+3 = NAND(p+1,p+2)
+```
+
+The left template spans the first gate through L. The right template
+either returns a constant or input directly (p=L+1), or spans L+1 through
+R=p-1. It may use only constants, inputs and earlier right gates.
+
+The plan starts with ASCII `OS01`. Remaining fields are little endian u16.
+The entire file fits in 16 MiB.
+
+* One entry per original gate, in order, gives the destination wire or
+  zero for a dropped gate. Constants and inputs keep their IDs.
+* One or more records follow in strictly increasing original root order.
+  Each gives the original root and one binding per rule wire 3 through
+  p-1. Inputs bind to earlier retained original wires. Left gates bind to
+  original gates through that root. Right gates bind to destination gates.
+  Their inputs use the verified images of the original bindings.
+* Each site must match both templates and the mapped result. Every other
+  retained gate must still compute NAND of its two mapped operands.
+  Operand order may swap. Both graphs must be well formed, including
+  unused gates, and preserve the input count, filter and failure outputs.
+
+Callers of `verify_substitution` must require a `WireMap::image` for each
+additional exported wire and compare it with the claimed new ID. Bind
+the original circuit and exports to the intended program independently.
+The CLI checks the two public circuit outputs only. Use `finite` for
+the actual property of the resulting circuit.
+
 ## Compiler bootstrap
 
 The [first bootstrap task](https://github.com/the-omega-institute/omegalang/issues/4)
