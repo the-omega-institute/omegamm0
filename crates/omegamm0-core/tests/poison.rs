@@ -196,6 +196,27 @@ fn colliding_declaration_names_are_compared_in_full() {
 }
 
 #[test]
+fn duplicates_anywhere_in_a_long_collision_chain_are_rejected() {
+    // Each pair contributes the same base-31 hash in either spelling.
+    let name = |i: usize| {
+        (0..9)
+            .map(|bit| if i & (1 << bit) == 0 { "Aa" } else { "BB" })
+            .collect::<String>()
+    };
+    for count in [256, 512] {
+        let (mut spec, proof) = repeated(count);
+        for i in 0..count {
+            spec = spec.replacen(&format!("sample{i}:"), &format!("{}:", name(i)), 1);
+        }
+        assert_eq!(verify_strict(GENESIS, spec.as_bytes(), &proof), Ok(()));
+        for duplicate in [0, count / 2, count - 2] {
+            let bad = spec.replace(&name(count - 1), &name(duplicate));
+            assert_eq!(verify_strict(GENESIS, bad.as_bytes(), &proof), Err(Error::Syntax));
+        }
+    }
+}
+
+#[test]
 fn workspace_boundaries() {
     for count in [512 - 24, 512 - 24 + 1, 4096 - 24, 4096 - 24 + 1] {
         let (spec, proof) = repeated(count);
