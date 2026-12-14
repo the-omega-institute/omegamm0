@@ -220,6 +220,33 @@ impl<const N: usize> Stack<Item, N> {
     }
 }
 
+// Theorem entries are closed conversions with one explicit hypothesis.
+// Each entry lives inside one attempt. Terms are append-only and theorem
+// instructions cannot refer to any earlier theorem.
+#[derive(Clone, Copy)]
+struct Checked<'a> {
+    terms: usize,
+    plan: &'a [u8],
+    body: &'a [u8],
+    text: &'a [u8],
+    cost: usize,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Checked<'_> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r ==> self.terms == terms && self.plan@ == plan@ && self.body@ == body@,
+            r ==> self.text.len() <= text.len() && text@.take(self.text.len() as int) == self.text@,
+    ))]
+    fn matches(&self, terms: usize, plan: &[u8], body: &[u8], text: &[u8]) -> bool {
+        self.terms == terms
+            && same(self.plan, plan)
+            && same(self.body, body)
+            && self.text.len() <= text.len()
+            && same(self.text, text.split_at(self.text.len()).0)
+    }
+}
+
 struct Machine<'a, const N: usize, const T: usize> {
     terms: Stack<Signature<'a>, T>,
     nodes: Stack<Node, N>,
@@ -511,9 +538,10 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
         &mut self,
         t: &mut Tokens<'a>,
         mut sig: Signature<'a>,
-        body: &[u8],
+        body: &'a [u8],
         theorem: bool,
         names: &mut Stack<&'a [u8], N>,
+        recent: &mut Option<Checked<'a>>,
     ) -> Result<()> {
         let primitive = !theorem && sig.plan.is_empty();
         t.need(if theorem {
@@ -577,6 +605,17 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
                 t.need(b"=")?;
             }
         }
+        let text = t.0;
+        let budget = self.budget;
+        if theorem {
+            if let Some(previous) = *recent {
+                if previous.matches(self.terms.len, sig.plan, body, text) {
+                    self.budget = budget.checked_sub(previous.cost).ok_or(ResourceLimit)?;
+                    t.0 = text.split_at(previous.text.len()).1;
+                    return Ok(());
+                }
+            }
+        }
         if primitive {
             check(body.is_empty())?
         } else {
@@ -592,7 +631,17 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
             t.need(b"$")?;
         }
         t.need(b";")?;
-        if !theorem {
+        if theorem {
+            // Include the terminating semicolon so a match cannot consume
+            // only a prefix of the next declaration's final token.
+            *recent = Some(Checked {
+                terms: self.terms.len,
+                plan: sig.plan,
+                body,
+                text: text.split_at(text.len() - t.0.len()).0,
+                cost: budget.checked_sub(self.budget).ok_or(Proof)?,
+            });
+        } else {
             self.terms.push(sig)?;
         }
         Ok(())
@@ -629,6 +678,7 @@ fn verify_sized<const N: usize, const T: usize>(target: &[u8], proof: &[u8]) -> 
     let mut code = Bytes(proof.get(start..).ok_or(Proof)?);
     let mut t = Tokens(target);
     let mut names = Stack::new();
+    let mut recent = [None; 64];
     let mut vm = Machine::<N, T>::new(proof.len());
     t.need(b"provable")?;
     let mut expected: u8 = 0;
@@ -654,7 +704,25 @@ fn verify_sized<const N: usize, const T: usize>(target: &[u8], proof: &[u8]) -> 
         } else {
             terms.entry(false)?
         };
-        vm.declaration(&mut t, sig, body, theorem, &mut names)?;
+        // The index only selects a candidate. A hit requires exact byte comparisons.
+        let mut slot = body.len();
+        let mut j = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant j <= sig.plan.len(), code.0.len() < before,
+            decreases sig.plan.len() - j,
+        ))]
+        while j < sig.plan.len() && j < 16 {
+            slot = slot.wrapping_mul(31).wrapping_add(sig.plan[j] as usize);
+            j += 1;
+        }
+        vm.declaration(
+            &mut t,
+            sig,
+            body,
+            theorem,
+            &mut names,
+            &mut recent[slot % 64],
+        )?;
     }
     check(code.0 == [0; 4] && terms.done() && thms.done() && t.next()?.is_empty())
 }
