@@ -196,6 +196,82 @@ enum Item {
 }
 
 use crate::stack::Stack;
+
+// A clear slot rules out a duplicate. A hit only requests the full comparison.
+const BUCKETS: usize = 4096;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+    spec fn bucket(s: Seq<u8>) -> int
+        decreases s.len(),
+    {
+        if s.len() == 0 { 0 }
+        else { (31 * bucket(s.drop_last()) + s.last() as int) % 4096 }
+    }
+
+    spec fn indexed<const N: usize>(names: &Stack<&[u8], N>, seen: &[bool; BUCKETS]) -> bool {
+        names.len <= N && forall|i: int| 0 <= i < names.len ==>
+            (0 <= bucket(#[trigger] names.slots@[i]@) < BUCKETS &&
+             seen@[bucket(names.slots@[i]@)])
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures r < BUCKETS, r == bucket(name@),
+))]
+fn name_bucket(name: &[u8]) -> usize {
+    let mut i = 0;
+    let mut h = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= name.len(), h < BUCKETS, h == bucket(name@.take(i as int)),
+        decreases name.len() - i,
+    ))]
+    while i < name.len() {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let next = name@.take(i + 1);
+            assert(next.drop_last() =~= name@.take(i as int));
+            assert(next.last() == name@[i as int]);
+        }
+        h = (31 * h + usize::from(name[i])) % BUCKETS;
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(name@.take(i as int) =~= name@); }
+    h
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    requires indexed(old(names), old(seen)),
+    ensures r.is_ok() ==> indexed(final(names), final(seen)),
+        r.is_ok() ==> final(names).len == old(names).len + 1,
+        r.is_ok() ==> forall|i: int| 0 <= i < old(names).len ==>
+            (#[trigger] old(names).slots@[i])@ != name@,
+))]
+fn register<'a, const N: usize>(
+    names: &mut Stack<&'a [u8], N>,
+    seen: &mut [bool; BUCKETS],
+    name: &'a [u8],
+) -> Result<()> {
+    let slot = name_bucket(name);
+    if seen[slot] {
+        let mut i = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant i <= names.len <= N,
+                forall|j: int| 0 <= j < i ==> (#[trigger] names.slots@[j])@ != name@,
+            decreases names.len - i,
+        ))]
+        while i < names.len {
+            if same(names.slots[i], name) {
+                return Err(Syntax);
+            }
+            i += 1;
+        }
+    }
+    seen[slot] = true;
+    names.push(name)
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<const N: usize> Stack<Item, N> {
     #[cfg_attr(verus_keep_ghost, verus_spec(r =>
@@ -545,7 +621,9 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(r =>
-        ensures r.is_ok() ==> final(names).len == old(names).len + 1,
+        requires indexed(old(names), old(seen)),
+        ensures r.is_ok() ==> indexed(final(names), final(seen)),
+            r.is_ok() ==> final(names).len == old(names).len + 1,
             r.is_ok() ==> final(t).0.len() < old(t).0.len(),
     ))]
     fn declaration(
@@ -555,6 +633,7 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
         body: &'a [u8],
         theorem: bool,
         names: &mut Stack<&'a [u8], N>,
+        seen: &mut [bool; BUCKETS],
         recent: &mut Option<Checked<'a>>,
         definition: &mut Option<Definition<'a>>,
     ) -> Result<()> {
@@ -567,11 +646,7 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
             b"def"
         })?;
         sig.name = t.name()?;
-        check(names.len <= N)?;
-        if names.slots[..names.len].contains(&sig.name) {
-            return Err(Syntax);
-        }
-        names.push(sig.name)?;
+        register(names, seen, sig.name)?;
         let tail = t.0;
         if !theorem && !primitive {
             if let Some(last) = definition {
@@ -735,6 +810,7 @@ fn verify_sized<const N: usize, const T: usize>(target: &[u8], proof: &[u8]) -> 
     let mut code = Bytes(proof.get(start..).ok_or(Proof)?);
     let mut t = Tokens(target);
     let mut names = Stack::new();
+    let mut seen = [false; BUCKETS];
     let mut recent = [None; 64];
     let mut definitions = [None; 4];
     let mut vm = Machine::<N, T>::new(proof.len());
@@ -748,7 +824,10 @@ fn verify_sized<const N: usize, const T: usize>(target: &[u8], proof: &[u8]) -> 
         expected += 1;
         t.need(b";")?;
     }
-    #[cfg_attr(verus_keep_ghost, verus_spec(decreases code.0.len()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant indexed(&names, &seen),
+        decreases code.0.len(),
+    ))]
     loop {
         let before = code.0.len();
         let (op, size) = code.cmd()?;
@@ -779,6 +858,7 @@ fn verify_sized<const N: usize, const T: usize>(target: &[u8], proof: &[u8]) -> 
             body,
             theorem,
             &mut names,
+            &mut seen,
             &mut recent[slot % 64],
             &mut definitions[slot % 4],
         )?;
