@@ -128,20 +128,50 @@ fn repeated_theorems_still_check_every_input() {
     assert_eq!(verify_strict(GENESIS, spaced.as_bytes(), &proof), Ok(()));
 }
 
-// Extend the smoke pair by another copy of a000 after all 24 terms.
-// The extra header shifts term data by 8 bytes. Theorems move by 8 + 32.
-#[test]
-fn repeated_definition_rechecks_scope_signature_and_body() {
+// Append copies of a000 after all 24 terms. Each header shifts term
+// data by 8 bytes. The theorem table moves by 8 + 32 per copy.
+fn copies(count: usize) -> Vec<u8> {
     let mut proof = GOOD.to_vec();
-    proof.splice(0x406..0x406, GOOD[0x39e..0x3a4].iter().copied());
-    proof.splice(0x358..0x358, GOOD[0x158..0x178].iter().copied());
-    proof.splice(0xf0..0xf0, [2, 0, 129, 0, 0x60, 3, 0, 0]);
-    proof[8] = 25;
-    for i in (0x34..0xf0).step_by(8).chain([20, 24, 0x384, 0x38c]) {
+    proof.splice(0x406..0x406, GOOD[0x39e..0x3a4].repeat(count));
+    proof.splice(0x358..0x358, GOOD[0x158..0x178].repeat(count));
+    let mut headers = Vec::new();
+    for i in 0..count {
+        headers.extend([2, 0, 129, 0]);
+        headers.extend(((0x358 + count * 8 + i * 32) as u32).to_le_bytes());
+    }
+    proof.splice(0xf0..0xf0, headers);
+    proof[8..12].copy_from_slice(&((24 + count) as u32).to_le_bytes());
+    let th = 0x358 + 40 * count;
+    for i in (0x34..0xf0).step_by(8).chain([20, 24, th + 4, th + 12]) {
         let ptr = u32::from_le_bytes(proof[i..i + 4].try_into().unwrap());
-        let delta = if (0x34..0xf0).contains(&i) { 8 } else { 40 };
+        let delta = count as u32 * if (0x34..0xf0).contains(&i) { 8 } else { 40 };
         proof[i..i + 4].copy_from_slice(&(ptr + delta).to_le_bytes());
     }
+    proof
+}
+
+#[test]
+fn compact_workspace_restarts_and_checks_the_entire_suffix() {
+    for count in [8, 9] {
+        let proof = copies(count);
+        assert!(proof.len() <= 2048);
+        let mut spec = std::str::from_utf8(GENESIS).unwrap().to_owned();
+        for i in 0..count {
+            spec.push_str(&format!("def copy{i} (l _h: nat): nat = $ b0 l $;\n"));
+        }
+        spec.push_str(std::str::from_utf8(&SPEC[GENESIS.len()..]).unwrap());
+        assert_eq!(verify_strict(GENESIS, spec.as_bytes(), &proof), Ok(()));
+        let duplicate = spec.replace(&format!("copy{} ", count - 1), "copy0 ");
+        assert_eq!(verify_strict(GENESIS, duplicate.as_bytes(), &proof), Err(Error::Syntax));
+        let mut truncated = proof;
+        truncated.pop();
+        assert_eq!(verify_strict(GENESIS, spec.as_bytes(), &truncated), Err(Error::Proof));
+    }
+}
+
+#[test]
+fn repeated_definition_rechecks_scope_signature_and_body() {
+    let proof = copies(1);
     let declaration = "def copy (l _h: nat): nat = $ b0 l $;";
     let verify = |line: &str, bytes: &[u8]| {
         let source = [
@@ -218,8 +248,9 @@ fn duplicates_anywhere_in_a_long_collision_chain_are_rejected() {
 
 #[test]
 fn workspace_boundaries() {
-    for count in [512 - 24, 512 - 24 + 1, 4096 - 24, 4096 - 24 + 1] {
+    for count in [22, 23, 512 - 24, 512 - 24 + 1, 4096 - 24, 4096 - 24 + 1] {
         let (spec, proof) = repeated(count);
+        assert_eq!(proof.len() <= 2048, count == 22);
         let expected = if count + 24 > 4096 {
             Err(Error::ResourceLimit)
         } else {
