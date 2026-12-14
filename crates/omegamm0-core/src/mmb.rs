@@ -230,14 +230,14 @@ fn name_bucket(name: &[u8]) -> usize {
         #[cfg(verus_keep_ghost)]
         proof! {
             let next = name@.take(i + 1);
-            assert(next.drop_last() =~= name@.take(i as int));
+            assert(next.drop_last() == name@.take(i as int));
             assert(next.last() == name@[i as int]);
         }
         h = (31 * h + usize::from(name[i])) % BUCKETS;
         i += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(name@.take(i as int) =~= name@); }
+    proof! { assert(name@.take(i as int) == name@); }
     h
 }
 
