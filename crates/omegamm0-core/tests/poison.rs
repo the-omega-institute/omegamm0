@@ -91,6 +91,44 @@ fn repeated(count: usize) -> (String, Vec<u8>) {
 }
 
 #[test]
+fn repeated_theorems_still_check_every_input() {
+    let (spec, proof) = repeated(3);
+    assert_eq!(verify_strict(GENESIS, spec.as_bytes(), &proof), Ok(()));
+    let last = spec.rfind("theorem").unwrap();
+    for (from, to) in [
+        ("sample2", "sample0"),
+        ("b1 n0", "b0 n0"),
+        ("a100", "a101"),
+        (";", ","),
+    ] {
+        let text = format!("{}{}", &spec[..last], spec[last..].replace(from, to));
+        assert_ne!(text, spec);
+        assert!(
+            verify_strict(GENESIS, text.as_bytes(), &proof).is_err(),
+            "{from}"
+        );
+    }
+    // Toggle bit 6 in the plan to preserve the six-bit table index.
+    let plans = 0x358 + 3 * 8;
+    let bodies = plans + 3 * 16 + (0x406 - 0x388);
+    for off in [
+        plans + 2 * 16 + 7,
+        bodies + 2 * 24 + 2,
+        bodies + 2 * 24 + 21,
+    ] {
+        let mut wrong = proof.clone();
+        wrong[off] ^= 0x40;
+        assert!(
+            verify_strict(GENESIS, spec.as_bytes(), &wrong).is_err(),
+            "offset {off}"
+        );
+    }
+    // Different spacing changes the consumed byte count but not the conversion.
+    let spaced = spec.replace("sample1:", "sample1:\n-- ; ignored\n");
+    assert_eq!(verify_strict(GENESIS, spaced.as_bytes(), &proof), Ok(()));
+}
+
+#[test]
 fn workspace_boundaries() {
     for count in [512 - 24, 512 - 24 + 1, 4096 - 24, 4096 - 24 + 1] {
         let (spec, proof) = repeated(count);

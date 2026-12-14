@@ -76,6 +76,16 @@ For certificates up to 32 KiB the verifier first uses 64 term slots and
 512 names, nodes and stack entries. A resource limit triggers one fresh
 attempt with the full workspace. Other errors are final. The unification
 budget per attempt is 64 times the binary byte count.
+A verification attempt keeps up to 64 successful theorem conversions.
+A candidate is selected by proof length and up to 16 unifier bytes.
+The checker still validates the declaration header and the fresh name.
+Reuse requires identical unifier bytes, proof instructions, and statement
+text after the colon through the semicolon. The append-only term table
+must have the same length. Theorems cannot reference earlier proofs.
+A mismatch runs the full check. A match charges the original unification
+cost. Entries borrow the input slices and are discarded at the end of
+each attempt, including on a retry with the larger workspace.
+
 The CLI reads files into memory. The library uses no allocator. The small
 fixture benchmark times repeated full in-memory checks, counting MMB bytes
 only. To include actual producer outputs in the same release measurement,
