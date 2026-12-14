@@ -182,6 +182,20 @@ fn repeated_definition_rechecks_scope_signature_and_body() {
 }
 
 #[test]
+fn colliding_declaration_names_are_compared_in_full() {
+    // The last two bytes have equal base-31 hashes: 31 * 'A' + 'a' == 31 * 'B' + 'B'.
+    for count in [3, 512 - 24 + 1, 4096 - 24] {
+        let (spec, proof) = repeated(count);
+        let spec = spec.replace("sample0:", "prefixAa:").replace("sample1:", "prefixBB:");
+        assert_eq!(verify_strict(GENESIS, spec.as_bytes(), &proof), Ok(()));
+        for name in ["prefixAa", "prefixBB", "n0"] {
+            let bad = spec.replace(&format!("sample{}:", count - 1), &format!("{name}:"));
+            assert_eq!(verify_strict(GENESIS, bad.as_bytes(), &proof), Err(Error::Syntax));
+        }
+    }
+}
+
+#[test]
 fn workspace_boundaries() {
     for count in [512 - 24, 512 - 24 + 1, 4096 - 24, 4096 - 24 + 1] {
         let (spec, proof) = repeated(count);
