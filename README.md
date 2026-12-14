@@ -4,6 +4,15 @@
 
 Verify a binary computation, a ten-step ordered FRACTRAN run and the signed symmetries of a rational cubic lattice. The [review draft](spec/omega_core.mm0.draft) has zero axioms. Its 18 theorems are conditional conversions. A reader controls the specification. The [MM1 implementation](omega_core.mm1) supplies the proofs. No signed constitution is included.
 
+## Three repositories
+
+The [Chrono Harness upgrade](https://github.com/the-omega-institute/omegamm0/issues/23)
+covers exactly three repositories. [omegammX](https://github.com/the-omega-institute/omegammX)
+provides research packages and replays their results. [omegalang](https://github.com/the-omega-institute/omegalang)
+compiles the same source into Rust and proof certificates. This repository,
+[omegamm0](https://github.com/the-omega-institute/omegamm0), independently verifies
+the certificates. Each repository pins its tools and runs its own checks.
+
 ## Zero-axiom verifier candidate
 
 See the [v2 roadmap](https://github.com/the-omega-institute/omegamm0/issues/8),

@@ -4,6 +4,13 @@
 
 本仓移植二进制运算、首匹配 FRACTRAN 和有理格点对称。[审阅草案](spec/omega_core.mm0.draft) 有零条公理和 18 条带前提的转换定理。[MM1](omega_core.mm1) 提供证明。正式规格由持有人管理，当前草案未经签署。
 
+## 三仓协作
+
+[Chrono Harness 升级](https://github.com/the-omega-institute/omegamm0/issues/23)仅涉及三个仓库。
+[omegammX](https://github.com/the-omega-institute/omegammX) 提供科研包并重放计算结果，
+[omegalang](https://github.com/the-omega-institute/omegalang) 将同一份源码编译为 Rust 和证明证书，
+本仓 [omegamm0](https://github.com/the-omega-institute/omegamm0) 独立核验证书。各仓分别固定工具版本并运行自己的检查。
+
 ## 零公理验证器候选
 
 见 [v2 路线图](https://github.com/the-omega-institute/omegamm0/issues/8)、
