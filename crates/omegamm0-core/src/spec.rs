@@ -175,6 +175,31 @@ pub fn sort(t: &mut Tokens<'_>) -> Result<u8> {
     }
 }
 
+// Bitwise OR lets the compiler compare all sixteen bytes at once.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    requires s.len() >= 16,
+    ensures r == (exists |i: int| 0 <= i < 16 && s@[i] == c),
+))]
+fn contains16(s: &[u8], c: u8) -> bool {
+    (s[0] == c)
+        | (s[1] == c)
+        | (s[2] == c)
+        | (s[3] == c)
+        | (s[4] == c)
+        | (s[5] == c)
+        | (s[6] == c)
+        | (s[7] == c)
+        | (s[8] == c)
+        | (s[9] == c)
+        | (s[10] == c)
+        | (s[11] == c)
+        | (s[12] == c)
+        | (s[13] == c)
+        | (s[14] == c)
+        | (s[15] == c)
+}
+
 // A converted expression may have one hypothesis. The VM checks its body.
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     ensures
@@ -223,11 +248,21 @@ fn skip_body(t: &mut Tokens<'_>) -> Result<()> {
     // The VM parses every token. Here we only need the statement boundary.
     let bytes = t.0;
     let mut i = 0;
+    let mut scan_blocks = true;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant i <= bytes.len(), bytes.len() == old(t).0.len(),
         decreases bytes.len() - i,
     ))]
     while i < bytes.len() {
+        // A dash at the end of a block may begin a comment across the boundary.
+        if scan_blocks && bytes.len() - i >= 16 {
+            let rest = &bytes[i..];
+            if !(contains16(rest, b';') | contains16(rest, b'-')) {
+                i += 16;
+                continue;
+            }
+            scan_blocks = false;
+        }
         let c = bytes[i];
         i += 1;
         if c == b';' {
@@ -235,6 +270,7 @@ fn skip_body(t: &mut Tokens<'_>) -> Result<()> {
             return Ok(());
         }
         if c == b'-' && i < bytes.len() && bytes[i] == b'-' {
+            scan_blocks = true;
             #[cfg(verus_keep_ghost)]
             let start = i;
             #[cfg_attr(verus_keep_ghost, verus_spec(

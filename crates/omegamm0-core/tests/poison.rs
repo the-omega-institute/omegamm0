@@ -353,3 +353,31 @@ fn punctuation_and_comments_do_not_hide_declarations() {
         Err(Error::IllegalDeclaration)
     );
 }
+
+#[test]
+fn extension_boundaries_across_scan_blocks() {
+    let src = std::str::from_utf8(SPEC).unwrap();
+    for pad in 0..32 {
+        let whitespace = " ".repeat(pad);
+        let split = src.replacen(" > ", &format!("{whitespace}-- ; axiom hidden ;\n > "), 1);
+        assert_eq!(verify_strict(GENESIS, split.as_bytes(), GOOD), Ok(()));
+        let injected = src.replacen(
+            "dead ) $;",
+            &format!("dead ) ${whitespace}; axiom cheat;"),
+            1,
+        );
+        assert_eq!(
+            verify_strict(GENESIS, injected.as_bytes(), GOOD),
+            Err(Error::IllegalDeclaration)
+        );
+        let missing = src.replacen(
+            "dead ) $;",
+            &format!("dead ) ${whitespace}; theorem oops_sound: z;"),
+            1,
+        );
+        assert_eq!(
+            verify_strict(GENESIS, missing.as_bytes(), GOOD),
+            Err(Error::Witness)
+        );
+    }
+}
