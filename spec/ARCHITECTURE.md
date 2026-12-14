@@ -86,6 +86,15 @@ A mismatch runs the full check. A match charges the original unification
 cost. Entries borrow the input slices and are discarded at the end of
 each attempt, including on a retry with the larger workspace.
 
+Four additional slots retain checked definitions within the same attempt.
+A hit requires the same argument count, argument and result sorts, unifier,
+instructions and exact text after the name through the semicolon.
+Term indices only grow and earlier references keep their meaning.
+The checker rejects duplicate names and checks each parameter against
+every name added since the last match, including the current name.
+It charges the original cost and appends a distinct signature for the
+new name. Any mismatch takes the ordinary parsing and execution path.
+
 The CLI reads files into memory. The library uses no allocator. The small
 fixture benchmark times repeated full in-memory checks, counting MMB bytes
 only. To include actual producer outputs in the same release measurement,
