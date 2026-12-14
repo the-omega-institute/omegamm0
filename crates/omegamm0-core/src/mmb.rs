@@ -197,8 +197,13 @@ enum Item {
 
 use crate::stack::Stack;
 
-// A clear slot rules out a duplicate. A hit only requests the full comparison.
+// One-based links, newest declaration first. Zero ends a bucket.
 const BUCKETS: usize = 4096;
+
+struct Index<const N: usize> {
+    heads: [u16; BUCKETS],
+    prev: [u16; N],
+}
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -209,10 +214,19 @@ verus! {
         else { (31 * bucket(s.drop_last()) + s.last() as int) % 4096 }
     }
 
-    spec fn indexed<const N: usize>(names: &Stack<&[u8], N>, seen: &[bool; BUCKETS]) -> bool {
-        names.len <= N && forall|i: int| 0 <= i < names.len ==>
-            (0 <= bucket(#[trigger] names.slots@[i]@) < BUCKETS &&
-             seen@[bucket(names.slots@[i]@)])
+    // The link points to the last matching bucket among the first n names.
+    spec fn latest(names: Seq<&[u8]>, n: int, key: int, link: int) -> bool {
+        &&& 0 <= link <= n <= names.len()
+        &&& link > 0 ==> bucket(names[link - 1]@) == key
+        &&& forall|i: int| link <= i < n ==> bucket(#[trigger] names[i]@) != key
+    }
+
+    spec fn indexed<const N: usize>(names: &Stack<&[u8], N>, seen: &Index<N>) -> bool {
+        &&& names.len <= N
+        &&& forall|k: int| 0 <= k < BUCKETS ==>
+            latest(names.slots@, names.len as int, k, #[trigger] seen.heads@[k] as int)
+        &&& forall|i: int| 0 <= i < names.len ==>
+            latest(names.slots@, i, bucket(names.slots@[i]@), #[trigger] seen.prev@[i] as int)
     }
 }
 
@@ -250,26 +264,34 @@ fn name_bucket(name: &[u8]) -> usize {
 ))]
 fn register<'a, const N: usize>(
     names: &mut Stack<&'a [u8], N>,
-    seen: &mut [bool; BUCKETS],
+    seen: &mut Index<N>,
     name: &'a [u8],
 ) -> Result<()> {
     let slot = name_bucket(name);
-    if seen[slot] {
-        let mut i = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant i <= names.len <= N,
-                forall|j: int| 0 <= j < i ==> (#[trigger] names.slots@[j])@ != name@,
-            decreases names.len - i,
-        ))]
-        while i < names.len {
-            if same(names.slots[i], name) {
-                return Err(Syntax);
-            }
-            i += 1;
+    let head = seen.heads[slot];
+    let mut link = head as usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            indexed(names, seen), bucket(name@) == slot,
+            link <= names.len, link > 0 ==> bucket(names.slots@[link - 1]@) == slot,
+            forall|j: int| link <= j < names.len ==> (#[trigger] names.slots@[j])@ != name@,
+        decreases link,
+    ))]
+    while link != 0 {
+        let i = link - 1;
+        if same(names.slots[i], name) {
+            return Err(Syntax);
         }
+        link = seen.prev[i] as usize;
     }
-    seen[slot] = true;
-    names.push(name)
+    let index = names.len;
+    if index >= u16::MAX as usize {
+        return Err(ResourceLimit);
+    }
+    names.push(name)?;
+    seen.prev[index] = head;
+    seen.heads[slot] = names.len as u16;
+    Ok(())
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -633,7 +655,7 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
         body: &'a [u8],
         theorem: bool,
         names: &mut Stack<&'a [u8], N>,
-        seen: &mut [bool; BUCKETS],
+        seen: &mut Index<N>,
         recent: &mut Option<Checked<'a>>,
         definition: &mut Option<Definition<'a>>,
     ) -> Result<()> {
@@ -810,7 +832,7 @@ fn verify_sized<const N: usize, const T: usize>(target: &[u8], proof: &[u8]) -> 
     let mut code = Bytes(proof.get(start..).ok_or(Proof)?);
     let mut t = Tokens(target);
     let mut names = Stack::new();
-    let mut seen = [false; BUCKETS];
+    let mut seen = Index { heads: [0; BUCKETS], prev: [0; N] };
     let mut recent = [None; 64];
     let mut definitions = [None; 4];
     let mut vm = Machine::<N, T>::new(proof.len());

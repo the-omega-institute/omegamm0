@@ -76,6 +76,15 @@ For certificates up to 32 KiB the verifier first uses 64 term slots and
 512 names, nodes and stack entries. A resource limit triggers one fresh
 attempt with the full workspace. Other errors are final. The unification
 budget per attempt is 64 times the binary byte count.
+
+Declaration names share a 4,096-bucket index. Each bucket points to its
+newest declaration and each declaration links to the previous one in that
+bucket. The verifier compares the full names on this chain. Zero ends the
+chain. Verus checks that the links skip no matching name and strictly
+decrease. The index uses 9,216 bytes in the small workspace and 16,384
+bytes in the full workspace. Collisions can still put every name in a
+single bucket, so the declaration count remains bounded.
+
 A verification attempt keeps up to 64 successful theorem conversions.
 A candidate is selected by proof length and up to 16 unifier bytes.
 The checker still validates the declaration header and the fresh name.
