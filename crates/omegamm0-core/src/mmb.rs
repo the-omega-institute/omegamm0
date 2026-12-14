@@ -807,9 +807,15 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
 ))]
 pub fn verify(target: &[u8], proof: &[u8]) -> Result<()> {
     if proof.len() <= 32768 {
-        match verify_sized::<512, 64>(target, proof) {
-            Err(ResourceLimit) => {}
-            result => return result,
+        // Size only selects the initial workspace. Even a tiny file may
+        // contain more than 32 terms. Retry once from the original bytes.
+        let result = if proof.len() <= 2048 {
+            verify_sized::<64, 32>(target, proof)
+        } else {
+            verify_sized::<512, 64>(target, proof)
+        };
+        if result != Err(ResourceLimit) {
+            return result;
         }
     }
     verify_sized::<NODES, TERMS>(target, proof)

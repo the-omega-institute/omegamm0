@@ -72,17 +72,20 @@ subset. The Rust implementation is independent of the C source.
 The core uses fixed storage for 512 terms, 4,096 declaration names and
 4,096 nodes per statement. Arity is limited to eight. Expression depth is
 limited to 160 and each execution or unification stack to 4,096 items.
-For certificates up to 32 KiB the verifier first uses 64 term slots and
-512 names, nodes and stack entries. A resource limit triggers one fresh
-attempt with the full workspace. Other errors are final. The unification
-budget per attempt is 64 times the binary byte count.
+For certificates up to 2 KiB the verifier starts with 32 term slots and
+64 names, nodes and entries per stack. Above 2 KiB through 32 KiB it starts
+with 64 term slots and 512 entries per other table. Both sizes run the
+same checker. A resource limit triggers one fresh attempt from the original
+bytes with the full workspace. Other errors are final. Larger certificates
+use the full workspace directly. The unification budget per attempt is
+64 times the binary byte count.
 
 Declaration names share a 4,096-bucket index. Each bucket points to its
 newest declaration and each declaration links to the previous one in that
 bucket. The verifier compares the full names on this chain. Zero ends the
 chain. Verus checks that the links skip no matching name and strictly
-decrease. The index uses 9,216 bytes in the small workspace and 16,384
-bytes in the full workspace. Collisions can still put every name in a
+decrease. The index uses 8,320, 9,216 and 16,384 bytes respectively
+in the three workspaces. Collisions can still put every name in a
 single bucket, so the declaration count remains bounded.
 
 A verification attempt keeps up to 64 successful theorem conversions.
@@ -108,7 +111,8 @@ The CLI reads files into memory. The library uses no allocator. The small
 fixture benchmark times repeated full in-memory checks, counting MMB bytes
 only. To include actual producer outputs in the same release measurement,
 set `OMEGA_BENCH_PAIRS` to a platform search path of file stems, omitting
-the `.mm0` and `.mmb` suffixes. The 200 MB/s goal remains open.
+the `.mm0` and `.mmb` suffixes. The [200 MB/s measurements](https://github.com/the-omega-institute/omegamm0/issues/10)
+are specific to the recorded inputs, host and run.
 Strict Verus checks the registered core
 root, including range and stack operations, decoding, progress, and the
 prefix condition on success. The contracts do not establish equivalence
