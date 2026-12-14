@@ -220,9 +220,8 @@ impl<const N: usize> Stack<Item, N> {
     }
 }
 
-// Theorem entries are closed conversions with one explicit hypothesis.
-// Each entry lives inside one attempt. Terms are append-only and theorem
-// instructions cannot refer to any earlier theorem.
+// Terms are append-only. The saved length also indexes the newly appended
+// signature for a definition. Entries live for one attempt only.
 #[derive(Clone, Copy)]
 struct Checked<'a> {
     terms: usize,
@@ -235,16 +234,31 @@ struct Checked<'a> {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Checked<'_> {
     #[cfg_attr(verus_keep_ghost, verus_spec(r =>
-        ensures r ==> self.terms == terms && self.plan@ == plan@ && self.body@ == body@,
+        ensures r ==> self.plan@ == plan@ && self.body@ == body@,
             r ==> self.text.len() <= text.len() && text@.take(self.text.len() as int) == self.text@,
     ))]
-    fn matches(&self, terms: usize, plan: &[u8], body: &[u8], text: &[u8]) -> bool {
-        self.terms == terms
-            && same(self.plan, plan)
+    fn same_bytes(&self, plan: &[u8], body: &[u8], text: &[u8]) -> bool {
+        same(self.plan, plan)
             && same(self.body, body)
             && self.text.len() <= text.len()
             && same(self.text, text.split_at(self.text.len()).0)
     }
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures r ==> self.terms == terms && self.plan@ == plan@ && self.body@ == body@,
+            r ==> self.text.len() <= text.len() && text@.take(self.text.len() as int) == self.text@,
+    ))]
+    fn matches(&self, terms: usize, plan: &[u8], body: &[u8], text: &[u8]) -> bool {
+        self.terms == terms && self.same_bytes(plan, body, text)
+    }
+}
+
+// All referenced term indices remain fixed as definitions are appended.
+// A new declaration can still shadow an argument of the earlier definition.
+#[derive(Clone, Copy)]
+struct Definition<'a> {
+    checked: Checked<'a>,
+    vars: [&'a [u8]; ARITY],
+    names: usize,
 }
 
 struct Machine<'a, const N: usize, const T: usize> {
@@ -542,6 +556,7 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
         theorem: bool,
         names: &mut Stack<&'a [u8], N>,
         recent: &mut Option<Checked<'a>>,
+        definition: &mut Option<Definition<'a>>,
     ) -> Result<()> {
         let primitive = !theorem && sig.plan.is_empty();
         t.need(if theorem {
@@ -557,11 +572,40 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
             return Err(Syntax);
         }
         names.push(sig.name)?;
+        let tail = t.0;
+        if !theorem && !primitive {
+            if let Some(last) = definition {
+                let prev = &last.checked;
+                let old_sig = self.terms.get(prev.terms)?;
+                if sig.n == old_sig.n
+                    && sig.args == old_sig.args
+                    && sig.sort == old_sig.sort
+                    && prev.same_bytes(sig.plan, body, tail)
+                {
+                    check(sig.n <= ARITY && last.names <= names.len)?;
+                    let mut k = 0;
+                    #[cfg_attr(verus_keep_ghost, verus_spec(
+                        invariant k <= sig.n <= ARITY, last.names <= names.len <= N,
+                        decreases sig.n - k,
+                    ))]
+                    while k < sig.n {
+                        if names.slots[last.names..names.len].contains(&last.vars[k]) {
+                            return Err(Syntax);
+                        }
+                        k += 1;
+                    }
+                    self.budget = self.budget.checked_sub(prev.cost).ok_or(ResourceLimit)?;
+                    t.0 = tail.split_at(prev.text.len()).1;
+                    last.names = names.len;
+                    return self.terms.push(sig);
+                }
+            }
+        }
         let mut vars: [&[u8]; ARITY] = [&[]; ARITY];
         let mut n = 0;
         check(sig.n <= ARITY)?;
         #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant n <= sig.n <= ARITY, t.0.len() < old(t).0.len(), names.len <= N,
+            invariant n <= sig.n <= ARITY, t.0.len() <= tail.len() < old(t).0.len(), names.len <= N,
             decreases sig.n - n,
         ))]
         loop {
@@ -570,7 +614,7 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
             }
             let start = n;
             #[cfg_attr(verus_keep_ghost, verus_spec(
-                invariant start <= n <= sig.n <= ARITY, t.0.len() < old(t).0.len(), names.len <= N,
+                invariant start <= n <= sig.n <= ARITY, t.0.len() <= tail.len() < old(t).0.len(), names.len <= N,
                 decreases t.0.len(),
             ))]
             loop {
@@ -642,6 +686,19 @@ impl<'a, const N: usize, const T: usize> Machine<'a, N, T> {
                 cost: budget.checked_sub(self.budget).ok_or(Proof)?,
             });
         } else {
+            if !primitive {
+                *definition = Some(Definition {
+                    checked: Checked {
+                        terms: self.terms.len,
+                        plan: sig.plan,
+                        body,
+                        text: tail.split_at(tail.len() - t.0.len()).0,
+                        cost: budget.checked_sub(self.budget).ok_or(Proof)?,
+                    },
+                    vars,
+                    names: names.len,
+                });
+            }
             self.terms.push(sig)?;
         }
         Ok(())
@@ -679,6 +736,7 @@ fn verify_sized<const N: usize, const T: usize>(target: &[u8], proof: &[u8]) -> 
     let mut t = Tokens(target);
     let mut names = Stack::new();
     let mut recent = [None; 64];
+    let mut definitions = [None; 4];
     let mut vm = Machine::<N, T>::new(proof.len());
     t.need(b"provable")?;
     let mut expected: u8 = 0;
@@ -722,6 +780,7 @@ fn verify_sized<const N: usize, const T: usize>(target: &[u8], proof: &[u8]) -> 
             theorem,
             &mut names,
             &mut recent[slot % 64],
+            &mut definitions[slot % 4],
         )?;
     }
     check(code.0 == [0; 4] && terms.done() && thms.done() && t.next()?.is_empty())

@@ -128,6 +128,59 @@ fn repeated_theorems_still_check_every_input() {
     assert_eq!(verify_strict(GENESIS, spaced.as_bytes(), &proof), Ok(()));
 }
 
+// Extend the smoke pair by another copy of a000 after all 24 terms.
+// The extra header shifts term data by 8 bytes. Theorems move by 8 + 32.
+#[test]
+fn repeated_definition_rechecks_scope_signature_and_body() {
+    let mut proof = GOOD.to_vec();
+    proof.splice(0x406..0x406, GOOD[0x39e..0x3a4].iter().copied());
+    proof.splice(0x358..0x358, GOOD[0x158..0x178].iter().copied());
+    proof.splice(0xf0..0xf0, [2, 0, 129, 0, 0x60, 3, 0, 0]);
+    proof[8] = 25;
+    for i in (0x34..0xf0).step_by(8).chain([20, 24, 0x384, 0x38c]) {
+        let ptr = u32::from_le_bytes(proof[i..i + 4].try_into().unwrap());
+        let delta = if (0x34..0xf0).contains(&i) { 8 } else { 40 };
+        proof[i..i + 4].copy_from_slice(&(ptr + delta).to_le_bytes());
+    }
+    let declaration = "def copy (l _h: nat): nat = $ b0 l $;";
+    let verify = |line: &str, bytes: &[u8]| {
+        let source = [
+            GENESIS.as_slice(),
+            line.as_bytes(),
+            b"\n",
+            &SPEC[GENESIS.len()..],
+        ]
+        .concat();
+        verify_strict(GENESIS, &source, bytes)
+    };
+    assert_eq!(verify(declaration, &proof), Ok(()));
+    assert_eq!(
+        verify(&declaration.replace("copy", "l"), &proof),
+        Err(Error::Syntax)
+    );
+    assert_eq!(
+        verify(&declaration.replace("copy", "_h"), &proof),
+        Err(Error::Syntax)
+    );
+    assert_eq!(
+        verify(&declaration.replace("copy", "s010"), &proof),
+        Err(Error::Syntax)
+    );
+    assert!(verify(&declaration.replace("b0 l", "b1 l"), &proof).is_err());
+    assert_eq!(
+        verify(&declaration.replace("b0 l", "b0   l"), &proof),
+        Ok(())
+    );
+    // Unused argument sort, unification instruction in the same slot,
+    // and applied constructor in the definition body, respectively.
+    for (at, from, to) in [(0x36f, 1, 2), (0x379, 1, 5), (0x432, 1, 2)] {
+        let mut wrong = proof.clone();
+        assert_eq!(wrong[at], from);
+        wrong[at] = to;
+        assert!(verify(declaration, &wrong).is_err(), "offset {at:x}");
+    }
+}
+
 #[test]
 fn workspace_boundaries() {
     for count in [512 - 24, 512 - 24 + 1, 4096 - 24, 4096 - 24 + 1] {
