@@ -12,7 +12,7 @@ input file becomes available in another declaration.
 
 | Owner | Input and operation | Evidence required |
 | --- | --- | --- |
-| omegamm0 | Embed the human-reviewed prefix in the Rust binary. Compare the submitted prefix, spec and MMB. | An independently checked conditional conversion or a rejection. Human merge and freeze are pending. |
+| omegamm0 | Embed the human-reviewed prefix in the Rust binary. Compare the submitted prefix, spec and MMB. | An independently checked conditional conversion or a rejection. Maintainers froze the trust root at [v1.0.0](https://github.com/the-omega-institute/omegamm0/tree/v1.0.0). |
 | [omegalang](https://github.com/the-omega-institute/omegalang) | Lower a source program once to typed SSA. Feed the same nodes to a reference interpreter, checked Rust and the MM1 trace emitter. | Check concrete preconditions and arithmetic bounds, compare executions, supply explicit assumptions for each conversion. |
 | [omegammX](https://github.com/the-omega-institute/omegammX) | Pin inputs, combine packages at source level, retain trace inputs and publish a single spec and proof with theorem signatures. | Reproduce the trace, independently check both files with Rust and C, and compare historical signatures. |
 

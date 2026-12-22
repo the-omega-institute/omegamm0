@@ -1,6 +1,6 @@
 # OmegaMath on MM0
 
-[简体中文](README.zh-CN.md) · [Milestone 0](https://github.com/the-omega-institute/omegamm0/issues/1) · [Requirements](spec/catalog.json)
+[简体中文](README.zh-CN.md) · [Illustrated guide in Chinese](spec/OVERVIEW.zh-CN.md) · [Milestone 0](https://github.com/the-omega-institute/omegamm0/issues/1) · [Requirements](spec/catalog.json)
 
 Verify a binary computation, a ten-step ordered FRACTRAN run and the signed symmetries of a rational cubic lattice. The [review draft](spec/omega_core.mm0.draft) has zero axioms. Its 18 theorems are conditional conversions. A reader controls the specification. The [MM1 implementation](omega_core.mm1) supplies the proofs. No signed constitution is included.
 

@@ -1,6 +1,6 @@
 # 在 MM0 上运行 OmegaMath
 
-[English](README.md) · [第一阶段路线图](https://github.com/the-omega-institute/omegamm0/issues/1) · [需求目录](spec/catalog.json)
+[English](README.md) · [图解规格、证明、内核与编译器](spec/OVERVIEW.zh-CN.md) · [第一阶段路线图](https://github.com/the-omega-institute/omegamm0/issues/1) · [需求目录](spec/catalog.json)
 
 本仓移植二进制运算、首匹配 FRACTRAN 和有理格点对称。[审阅草案](spec/omega_core.mm0.draft) 有零条公理和 18 条带前提的转换定理。[MM1](omega_core.mm1) 提供证明。正式规格由持有人管理，当前草案未经签署。
 
